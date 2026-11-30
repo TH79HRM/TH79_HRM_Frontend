@@ -2,12 +2,15 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowLeft, Clock3, ShieldCheck } from 'lucide-react';
 import { api } from '../lib/api';
-import { Badge } from '../components/ui';
+import { Badge, Empty, Loading } from '../components/ui';
 import { initials } from '../lib/format';
+import { useAuth } from '../hooks/useAuth';
 import BiometricScanner from '../components/BiometricScanner';
 import { attendanceStatusLabel, methodLabel } from '../lib/biometrics';
 
 export default function Kiosk() {
+  const { has, loading } = useAuth();
+  const canManage = has('attendance.manage');
   const [now, setNow] = useState(new Date());
   const [overview, setOverview] = useState({ shifts: [], recentRecords: [], stats: {} });
   const [biometrics, setBiometrics] = useState([]);
@@ -22,10 +25,25 @@ export default function Kiosk() {
   };
 
   useEffect(() => {
-    load().catch(() => {});
+    if (canManage) load().catch(() => {});
     const clock = setInterval(() => setNow(new Date()), 1000);
     return () => clearInterval(clock);
-  }, []);
+  }, [canManage]);
+
+  if (loading) return <Loading />;
+  if (!canManage) {
+    return <div className="kiosk-shell">
+      <div className="card" style={{ maxWidth: 520, margin: '80px auto', padding: 24 }}>
+        <Empty
+          title="Không có quyền truy cập máy chấm công"
+          detail="Nhân viên không được tự chấm công. Chỉ Super Admin hoặc quản lý được phân quyền mới có thể sử dụng Kiosk chấm công."
+        />
+        <div style={{ display: 'flex', justifyContent: 'center', marginTop: 16 }}>
+          <Link className="btn primary" to="/me"><ArrowLeft size={16} /> Về cổng thông tin cá nhân</Link>
+        </div>
+      </div>
+    </div>;
+  }
 
   const timeStr = now.toLocaleTimeString('vi-VN', { hour12: false });
   const dateStr = now.toLocaleDateString('vi-VN', { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric' });

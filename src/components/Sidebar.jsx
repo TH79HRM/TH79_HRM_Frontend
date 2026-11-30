@@ -52,7 +52,7 @@ const NAV_GROUPS=[
   }
 ];
 
-export default function Sidebar({mobileOpen,onMobileClose,onCommand}){
+export default function Sidebar({mobileOpen,onMobileClose,onCommand,collapsed,onToggleCollapse}){
   const {has,user,logout,setUser}=useAuth();
   const nav=useNavigate();
   const location=useLocation();
@@ -143,6 +143,10 @@ export default function Sidebar({mobileOpen,onMobileClose,onCommand}){
         </button>
         <input ref={fileRef} hidden type="file" accept="image/png,image/jpeg,image/webp" onChange={upload}/>
 
+        {collapsed&&<button className="base-rail-btn base-rail-expand" type="button" title="Mở rộng thanh điều hướng" aria-label="Mở rộng thanh điều hướng" onClick={onToggleCollapse}>
+          <ChevronRight/>
+        </button>}
+
         <button className={`base-rail-btn ${location.pathname==='/'?'active':''}`} type="button" title="Tổng quan" onClick={()=>{nav('/');onMobileClose?.()}}>
           <LayoutDashboard/>
         </button>
@@ -202,13 +206,23 @@ export default function Sidebar({mobileOpen,onMobileClose,onCommand}){
     {/* Secondary Dark-Blue Sub-Sidebar */}
     <div className="base-subnav">
       <div className="base-subnav-head">
-        <NavLink className="base-subnav-title" to="/" onClick={onMobileClose}>
-          <ChevronLeft/>
-          <div>
-            <strong>TH79 HRM</strong>
-            <small>{displayName}</small>
-          </div>
-        </NavLink>
+        <div className="base-subnav-head-row">
+          <button
+            className="base-subnav-collapse-btn"
+            type="button"
+            title="Thu gọn thanh điều hướng"
+            aria-label="Thu gọn thanh điều hướng"
+            onClick={onToggleCollapse}
+          >
+            <ChevronLeft/>
+          </button>
+          <NavLink className="base-subnav-title" to="/" onClick={onMobileClose}>
+            <div>
+              <strong>TH79 HRM</strong>
+              <small>{displayName}</small>
+            </div>
+          </NavLink>
+        </div>
       </div>
 
       <div className="base-subnav-scroll">

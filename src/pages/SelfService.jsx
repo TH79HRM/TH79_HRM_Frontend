@@ -1,16 +1,17 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  CalendarCheck2, CalendarOff, Clock3, FileText, KeyRound, Mail, MapPin, Phone, QrCode, ScanFace, Send,
-  ShieldCheck, WalletCards
+  Briefcase, CalendarCheck2, CalendarDays, CalendarOff, Clock3, Edit3, FileText,
+  KeyRound, Mail, MapPin, Phone, Plus, QrCode, Send, ShieldCheck, Trash2, UserRound, WalletCards
 } from 'lucide-react';
-import { api } from '../lib/api';
+import { api, qs } from '../lib/api';
 import { Badge, Empty, Loading, Modal, PageHeader, Toast } from '../components/ui';
 import { fmtDate, initials, money } from '../lib/format';
-import BiometricScanner from '../components/BiometricScanner';
 import EmployeeBadgeCard from '../components/EmployeeBadgeCard';
+import TimesheetCalendar from '../components/TimesheetCalendar';
+import PayslipModal from '../components/PayslipModal';
 import { attendanceStatusLabel, methodLabel } from '../lib/biometrics';
-import { isValidDate,isValidEmail,isValidNumber,isValidPhone,isValidTime } from '../lib/validation';
+import { isValidDate, isValidEmail, isValidNumber, isValidPhone, isValidTime } from '../lib/validation';
 
 const fields = [
   ['phone', 'Số điện thoại'],
@@ -21,13 +22,17 @@ const fields = [
 ];
 
 export default function SelfService() {
+  const now = new Date();
+  const [tab, setTab] = useState('overview');
+  const [month, setMonth] = useState(now.getMonth() + 1);
+  const [year, setYear] = useState(now.getFullYear());
   const [d, setD] = useState(null);
   const [att, setAtt] = useState(null);
   const [payslips, setPayslips] = useState([]);
+  const [payslipCompany, setPayslipCompany] = useState(null);
   const [leaveTypes, setLeaveTypes] = useState([]);
   const [leaveReqs, setLeaveReqs] = useState([]);
   const [openProfileReq, setOpenProfileReq] = useState(false);
-  const [openScan, setOpenScan] = useState(false);
   const [openBadge, setOpenBadge] = useState(false);
   const [openLeave, setOpenLeave] = useState(false);
   const [openAdj, setOpenAdj] = useState(false);
@@ -41,24 +46,25 @@ export default function SelfService() {
     return () => clearTimeout(t);
   }, [toast]);
 
-  const load = async () => {
+  const load = async (m = month, y = year) => {
     const me = await api('/self-service/me').catch(e => ({ error: e.message }));
     setD(me);
     if (!me.error) {
       const [a, p, lt, lr] = await Promise.all([
-        api('/attendance/my').catch(() => null),
+        api(`/attendance/my${qs({ month: m, year: y })}`).catch(() => null),
         api('/payroll/my').catch(() => ({ items: [] })),
         api('/leave/types').catch(() => ({ items: [] })),
         api('/leave/requests').catch(() => ({ items: [] }))
       ]);
       setAtt(a);
       setPayslips(p.items || []);
+      setPayslipCompany(p.company || null);
       setLeaveTypes(lt.items || []);
       setLeaveReqs(lr.items || []);
     }
   };
 
-  useEffect(() => { load(); }, []);
+  useEffect(() => { load(month, year); }, [month, year]);
 
   if (!d) return <Loading />;
   if (d.error) return <section className="card"><Empty title="Chưa liên kết hồ sơ nhân viên" detail={d.error} /></section>;
@@ -66,11 +72,23 @@ export default function SelfService() {
   const e = d.employee;
   const todayRec = att?.todayRecord;
   const attRecords = att?.records || [];
+  const tsRow = att?.timesheet || null;
   const totalWorkedHours = attRecords.reduce((sum, r) => sum + Number(r.worked_hours || 0), 0);
   const pendingRequestsCount =
     leaveReqs.filter(r => r.status === 'pending').length +
     (att?.adjustments || []).filter(a => a.status === 'pending').length +
     (d.requests || []).filter(r => r.status === 'pending').length;
+
+  const cancelLeaveReq = async id => {
+    if (!confirm('Hủy đơn xin nghỉ / OT đang chờ duyệt này?')) return;
+    try {
+      await api(`/leave/requests/${id}`, { method: 'DELETE' });
+      notify('Đã hủy đơn thành công.');
+      await load();
+    } catch (ex) {
+      notify(ex.message || 'Không thể hủy đơn.', 'error');
+    }
+  };
 
   return <>
     {toast && <Toast key={toast.key} message={toast.message} tone={toast.tone} onClose={() => setToast(null)} />}
@@ -78,13 +96,13 @@ export default function SelfService() {
     <PageHeader
       eyebrow="EMPLOYEE SELF-SERVICE"
       title="Cổng thông tin cá nhân"
-      subtitle="Chấm công, xem bảng công, bảng lương, bảng tên QR, xin nghỉ phép và gửi yêu cầu cập nhật hồ sơ."
+      subtitle="Theo dõi lịch chấm công, bảng lương, phép năm, gửi đơn nghỉ phép / giải trình và cập nhật hồ sơ."
       actions={<>
         <Link className="btn ghost" to="/change-password"><KeyRound size={17} /> Đổi mật khẩu</Link>
         <button className="btn ghost" onClick={() => setOpenBadge(true)}><QrCode size={17} /> Bảng tên QR</button>
-        <button className="btn ghost" onClick={() => setOpenLeave(true)}><CalendarOff size={17} /> Xin nghỉ / OT</button>
+        <button className="btn ghost" onClick={() => setOpenAdj(true)}><Edit3 size={17} /> Giải trình công</button>
         <button className="btn ghost" onClick={() => setOpenProfileReq(true)}><Send size={17} /> Cập nhật hồ sơ</button>
-        <button className="btn primary" onClick={() => setOpenScan(true)}><ScanFace size={17} /> Chấm công ngay</button>
+        <button className="btn primary" onClick={() => setOpenLeave(true)}><CalendarOff size={17} /> Xin nghỉ / OT</button>
       </>}
     />
 
@@ -92,13 +110,15 @@ export default function SelfService() {
       <div className="profile-avatar">{initials(e.full_name)}</div>
       <div style={{ flex: 1 }}>
         <h2>{e.full_name}</h2>
-        <p>{e.employee_code} · {e.position_name || '—'} · {e.branch_name || '—'}</p>
+        <p>{e.employee_code} · {e.position_name || '—'} · {e.department_name || '—'} · {e.branch_name || '—'}</p>
         <div className="self-badges-row">
           <Badge value={e.employment_status} />
           {todayRec
             ? <span className="badge success">Hôm nay: Vào {todayRec.check_in_label || '—'} · Ra {todayRec.check_out_label || 'Chưa'}</span>
-            : <span className="badge warning">Hôm nay: Chưa chấm công</span>}
-          {att?.leaveBalance && <span className="badge neutral">Phép năm còn: {att.leaveBalance.remaining_annual}/{att.leaveBalance.annual_quota} ngày</span>}
+            : <span className="badge warning">Hôm nay: Chưa có dữ liệu chấm công</span>}
+          {att?.leaveBalance && <span className="badge neutral">
+            Phép năm còn: {att.leaveBalance.remaining_annual}/{att.leaveBalance.annual_quota} ngày
+          </span>}
         </div>
       </div>
     </section>
@@ -107,9 +127,13 @@ export default function SelfService() {
       <div className="stat-card">
         <span className="stat-icon"><CalendarCheck2 size={20} /></span>
         <div>
-          <span className="stat-label">Ngày công tháng</span>
-          <strong className="stat-value">{attRecords.length}</strong>
-          <small className="stat-detail">Tổng {totalWorkedHours.toFixed(1)} giờ làm</small>
+          <span className="stat-label">Công tháng {String(month).padStart(2, '0')}/{year}</span>
+          <strong className="stat-value">{tsRow ? `${tsRow.payable_work_days}/${att?.standardWorkDays || 26}` : attRecords.length}</strong>
+          <small className="stat-detail">
+            {tsRow?.unpaid_leave_days > 0
+              ? `Nghỉ không phép (lương): ${tsRow.unpaid_leave_days} ngày`
+              : `Tổng ${totalWorkedHours.toFixed(1)} giờ làm`}
+          </small>
         </div>
       </div>
       <div className="stat-card">
@@ -125,7 +149,13 @@ export default function SelfService() {
         <div>
           <span className="stat-label">Phép năm còn lại</span>
           <strong className="stat-value">{att?.leaveBalance ? `${att.leaveBalance.remaining_annual}/${att.leaveBalance.annual_quota}` : '—'}</strong>
-          <small className="stat-detail">Ngày phép trong năm</small>
+          <small className="stat-detail">
+            {att?.leaveBalance?.is_probation
+              ? 'Đang thử việc · Chưa dùng phép năm'
+              : att?.leaveBalance?.remaining_annual <= 0
+                ? 'Hết phép năm · Nghỉ thêm tính không lương'
+                : `Đã dùng ${att?.leaveBalance?.used_annual || 0} ngày trong năm`}
+          </small>
         </div>
       </div>
       <div className="stat-card">
@@ -138,40 +168,66 @@ export default function SelfService() {
       </div>
     </div>
 
-    <div className="self-grid">
+    <div className="attendance-tabs" role="tablist">
+      <button type="button" className={tab === 'overview' ? 'active' : ''} onClick={() => setTab('overview')}>
+        <UserRound size={16} /> Tổng quan
+      </button>
+      <button type="button" className={tab === 'calendar' ? 'active' : ''} onClick={() => setTab('calendar')}>
+        <CalendarDays size={16} /> Lịch chấm công tháng
+      </button>
+      <button type="button" className={tab === 'requests' ? 'active' : ''} onClick={() => setTab('requests')}>
+        <FileText size={16} /> Đơn từ của tôi {pendingRequestsCount > 0 && <em className="tab-pill">{pendingRequestsCount}</em>}
+      </button>
+      <button type="button" className={tab === 'profile' ? 'active' : ''} onClick={() => setTab('profile')}>
+        <Briefcase size={16} /> Hồ sơ, Lương &amp; Hợp đồng
+      </button>
+    </div>
+
+    {tab === 'overview' && <div className="self-grid">
       <section className="card">
         <div className="card-head">
-          <div><h3>Chấm công tháng này</h3><p>{att?.records?.length || 0} ngày công đã ghi nhận</p></div>
-          <button type="button" className="link-btn" onClick={() => setOpenAdj(true)}>Giải trình công</button>
+          <div><h3>Chấm công tháng {String(month).padStart(2, '0')}/{year}</h3><p>{attRecords.length} ngày công đã ghi nhận</p></div>
+          <div style={{ display: 'flex', gap: 10 }}>
+            <button type="button" className="link-btn" onClick={() => setTab('calendar')}>Xem lịch công</button>
+            <button type="button" className="link-btn" onClick={() => setOpenAdj(true)}>Giải trình công</button>
+          </div>
         </div>
         <div className="simple-list">
-          {(att?.records || []).slice(0, 8).map(r => <div key={r.id}>
+          {attRecords.slice(0, 8).map(r => <div key={r.id}>
             <span>
               <strong>{fmtDate(r.work_date)} · {r.check_in_label || '—'} → {r.check_out_label || '—'}</strong>
               <small>{methodLabel(r.check_in_method)} · {r.worked_hours || 0}h làm</small>
             </span>
             <Badge value={attendanceStatusLabel(r.status)} tone={r.status === 'present' ? 'success' : 'warning'} />
           </div>)}
-          {!(att?.records || []).length && <Empty title="Chưa có dữ liệu chấm công tháng này" />}
+          {!attRecords.length && <Empty title="Chưa có dữ liệu chấm công tháng này" />}
         </div>
       </section>
 
       <section className="card">
-        <div className="card-head"><div><h3>Phiếu lương của tôi</h3><p>{payslips.length} kỳ lương · Bấm để xem chi tiết</p></div></div>
+        <div className="card-head">
+          <div><h3>Phiếu lương của tôi</h3><p>{payslips.length} kỳ lương · Bấm để xem chi tiết</p></div>
+        </div>
         <div className="simple-list">
-          {payslips.map(p => <button type="button" className="payslip-row-btn" key={p.id || p._id} onClick={() => setSelectedPayslip(p)}>
+          {payslips.slice(0, 6).map(p => <button type="button" className="payslip-row-btn" key={p.id || p._id} onClick={() => setSelectedPayslip(p)}>
             <span>
-              <strong>Kỳ lương #{p.payroll_period_id} · {p.actual_work_days} ngày công</strong>
+              <strong>{p.salary_name || (p.salary_month ? `Kỳ lương tháng ${String(p.salary_month).padStart(2, '0')}/${p.salary_year}` : `Kỳ lương #${p.payroll_period_id}`)} · {p.actual_work_days ?? 0}/{p.standard_work_days ?? 26} công</strong>
               <small>Gross: {money(p.gross_salary)} · Khấu trừ: {money(p.total_deduction)}</small>
             </span>
-            <strong style={{ color: 'var(--green)' }}>{money(p.net_salary)}</strong>
+            <span style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 2 }}>
+              <strong style={{ color: 'var(--green)' }}>{money(p.net_salary)}</strong>
+              <small style={{ color: 'var(--primary)' }}>Xem chi tiết →</small>
+            </span>
           </button>)}
           {!payslips.length && <Empty title="Chưa có kỳ lương" />}
         </div>
       </section>
 
       <section className="card">
-        <div className="card-head"><div><h3>Đơn nghỉ phép, OT &amp; Giải trình</h3><p>{leaveReqs.length + (att?.adjustments?.length || 0)} đơn đã gửi</p></div></div>
+        <div className="card-head">
+          <div><h3>Đơn nghỉ phép, OT &amp; Giải trình</h3><p>{leaveReqs.length + (att?.adjustments?.length || 0)} đơn đã gửi</p></div>
+          <button type="button" className="link-btn" onClick={() => setTab('requests')}>Xem tất cả</button>
+        </div>
         <div className="request-list">
           {leaveReqs.slice(0, 5).map(r => <div key={`lv-${r.id}`}>
             <span className="request-icon"><CalendarOff size={18} /></span>
@@ -196,33 +252,107 @@ export default function SelfService() {
           <Info icon={MapPin} label="Địa chỉ thường trú" value={e.permanent_address} />
         </div>
       </section>
+    </div>}
 
-      <section className="card">
-        <div className="card-head"><div><h3>Hợp đồng</h3><p>{d.contracts.length} hợp đồng</p></div></div>
-        <div className="simple-list">
-          {d.contracts.map(c => <div key={c.id}><span><strong>{c.contract_no || `Hợp đồng #${c.id}`}</strong><small>{fmtDate(c.start_date)} → {fmtDate(c.end_date)}</small></span><Badge value={c.status} /></div>)}
-          {!d.contracts.length && <Empty title="Chưa có hợp đồng" />}
+    {tab === 'calendar' && <section className="card">
+      <div className="card-head">
+        <div>
+          <h3>Lịch chấm công tháng {String(month).padStart(2, '0')}/{year}</h3>
+          <p>Theo dõi ngày công đi làm, đi muộn, nghỉ phép hưởng lương, nghỉ không phép (lương) và ngày lễ</p>
         </div>
-      </section>
+        <div className="page-actions">
+          <select value={month} onChange={ev => setMonth(Number(ev.target.value))}>
+            {Array.from({ length: 12 }, (_, i) => i + 1).map(m => <option key={m} value={m}>Tháng {m}</option>)}
+          </select>
+          <select value={year} onChange={ev => setYear(Number(ev.target.value))}>
+            {[year - 1, year, year + 1].map(y => <option key={y} value={y}>Năm {y}</option>)}
+          </select>
+          <button type="button" className="btn ghost small" onClick={() => setOpenAdj(true)}><Edit3 size={14} /> Giải trình công</button>
+        </div>
+      </div>
+      {tsRow
+        ? <TimesheetCalendar row={tsRow} month={month} year={year} daysInMonth={att?.daysInMonth || 30} standardWorkDays={att?.standardWorkDays || 26} />
+        : <Empty title="Chưa có dữ liệu lịch công tháng này" />}
+    </section>}
 
+    {tab === 'requests' && <div className="self-grid">
       <section className="card">
-        <div className="card-head"><div><h3>Yêu cầu cập nhật hồ sơ</h3><p>HR duyệt trước khi thay đổi dữ liệu</p></div></div>
+        <div className="card-head">
+          <div><h3>Đơn xin nghỉ phép &amp; OT</h3><p>{leaveReqs.length} đơn đã gửi</p></div>
+          <button type="button" className="btn primary small" onClick={() => setOpenLeave(true)}><Plus size={14} /> Tạo đơn mới</button>
+        </div>
         <div className="request-list">
-          {d.requests.map(r => <div key={r.id}><span className="request-icon"><ShieldCheck size={18} /></span><span><strong>{fields.find(x => x[0] === r.field_code)?.[1] || r.field_code}</strong><small>{r.old_value || '—'} → {r.new_value}</small></span><Badge value={r.status} /></div>)}
-          {!d.requests.length && <Empty title="Chưa có yêu cầu" />}
+          {leaveReqs.map(r => <div key={`lv-all-${r.id}`}>
+            <span className="request-icon"><CalendarOff size={18} /></span>
+            <span>
+              <strong>{r.leave_name}</strong>
+              <small>{fmtDate(r.start_date)}{r.end_date && r.end_date !== r.start_date ? ` → ${fmtDate(r.end_date)}` : ''} · {r.reason}</small>
+            </span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <Badge value={r.status} />
+              {r.status === 'pending' && <button type="button" className="icon-button danger" title="Hủy đơn" onClick={() => cancelLeaveReq(r.id)}><Trash2 size={14} /></button>}
+            </div>
+          </div>)}
+          {!leaveReqs.length && <Empty title="Chưa có đơn nghỉ phép hoặc OT" />}
         </div>
       </section>
-    </div>
 
-    <Modal open={openScan} onClose={() => setOpenScan(false)} title="Chấm công cá nhân" wide>
-      <BiometricScanner
-        shifts={att?.shifts || []}
-        employees={[e]}
-        biometrics={att?.biometric ? [{ ...att.biometric, employee_id: e.id, employee_code: e.employee_code, full_name: e.full_name }] : []}
-        restrictToEmployeeId={e.id}
-        onSuccess={async res => { notify(res.message); await load(); }}
-      />
-    </Modal>
+      <section className="card">
+        <div className="card-head">
+          <div><h3>Giải trình chấm công &amp; Cập nhật hồ sơ</h3><p>{(att?.adjustments?.length || 0) + (d.requests?.length || 0)} yêu cầu</p></div>
+          <button type="button" className="btn ghost small" onClick={() => setOpenAdj(true)}><Edit3 size={14} /> Giải trình công</button>
+        </div>
+        <div className="request-list">
+          {(att?.adjustments || []).map(a => <div key={`adj-all-${a.id}`}>
+            <span className="request-icon"><Clock3 size={18} /></span>
+            <span><strong>Giải trình {fmtDate(a.work_date)}</strong><small>{a.requested_check_in}–{a.requested_check_out} · {a.reason}</small></span>
+            <Badge value={a.status} />
+          </div>)}
+          {(d.requests || []).map(r => <div key={`prof-all-${r.id}`}>
+            <span className="request-icon"><ShieldCheck size={18} /></span>
+            <span><strong>{fields.find(x => x[0] === r.field_name)?.[1] || r.field_code || r.field_name}</strong><small>{r.old_value || '—'} → {r.new_value}</small></span>
+            <Badge value={r.status} />
+          </div>)}
+          {!(att?.adjustments || []).length && !(d.requests || []).length && <Empty title="Chưa có giải trình hay yêu cầu hồ sơ" />}
+        </div>
+      </section>
+    </div>}
+
+    {tab === 'profile' && <div className="self-grid">
+      <section className="card">
+        <div className="card-head">
+          <div><h3>Thông tin công việc &amp; Liên hệ</h3><p>Hồ sơ nhân sự tại T&amp;H 79</p></div>
+          <button type="button" className="link-btn" onClick={() => setOpenProfileReq(true)}>Yêu cầu cập nhật</button>
+        </div>
+        <div className="detail-grid one">
+          <Info icon={Briefcase} label="Mã nhân viên / Chức vụ" value={`${e.employee_code} · ${e.position_name || '—'}`} />
+          <Info icon={MapPin} label="Chi nhánh / Phòng ban" value={`${e.branch_name || '—'} · ${e.department_name || '—'}`} />
+          <Info icon={CalendarCheck2} label="Ngày nhận việc" value={fmtDate(e.join_date)} />
+          <Info icon={Phone} label="Số điện thoại" value={e.phone} />
+          <Info icon={Mail} label="Email" value={e.email} />
+          <Info icon={MapPin} label="Nơi ở hiện tại" value={e.current_address} />
+          <Info icon={MapPin} label="Địa chỉ thường trú" value={e.permanent_address} />
+        </div>
+      </section>
+
+      <section className="card">
+        <div className="card-head"><div><h3>Phiếu lương &amp; Hợp đồng</h3><p>{payslips.length} phiếu lương · {d.contracts.length} hợp đồng</p></div></div>
+        <div className="simple-list">
+          {payslips.map(p => <button type="button" className="payslip-row-btn" key={p.id || p._id} onClick={() => setSelectedPayslip(p)}>
+            <span>
+              <strong>{p.salary_name || (p.salary_month ? `Kỳ lương tháng ${String(p.salary_month).padStart(2, '0')}/${p.salary_year}` : `Kỳ lương #${p.payroll_period_id}`)} · {p.actual_work_days ?? 0}/{p.standard_work_days ?? 26} công</strong>
+              <small>Gross: {money(p.gross_salary)} · Khấu trừ: {money(p.total_deduction)}</small>
+            </span>
+            <span style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 2 }}>
+              <strong style={{ color: 'var(--green)' }}>{money(p.net_salary)}</strong>
+              <small style={{ color: 'var(--primary)' }}>Xem chi tiết →</small>
+            </span>
+          </button>)}
+          {d.contracts.map(c => <div key={c.id}><span><strong>{c.contract_no || `Hợp đồng #${c.id}`}</strong><small>{fmtDate(c.start_date)} → {fmtDate(c.end_date)}</small></span><Badge value={c.status} /></div>)}
+          {!payslips.length && !d.contracts.length && <Empty title="Chưa có phiếu lương hoặc hợp đồng" />}
+        </div>
+      </section>
+    </div>}
 
     <Modal open={openBadge} onClose={() => setOpenBadge(false)} title="Bảng tên / Thẻ nhân viên điện tử" wide>
       <EmployeeBadgeCard
@@ -245,17 +375,20 @@ export default function SelfService() {
       <RequestForm employee={e} done={() => { setOpenProfileReq(false); notify('Đã gửi yêu cầu cập nhật.'); load(); }} />
     </Modal>
 
-    <Modal open={Boolean(selectedPayslip)} onClose={() => setSelectedPayslip(null)} title={`Chi tiết phiếu lương #${selectedPayslip?.payroll_period_id || ''}`}>
-      {selectedPayslip && <div className="payslip-detail-grid">
-        <div><span>Ngày công thực tế</span><strong>{selectedPayslip.actual_work_days ?? 0} ngày</strong></div>
-        <div><span>Lương cơ bản</span><strong>{money(selectedPayslip.base_salary)}</strong></div>
-        <div><span>Phụ cấp</span><strong>{money(selectedPayslip.allowance_total)}</strong></div>
-        <div><span>Thưởng / OT</span><strong>{money(selectedPayslip.bonus_total)}</strong></div>
-        <div><span>Tổng thu nhập (Gross)</span><strong>{money(selectedPayslip.gross_salary)}</strong></div>
-        <div><span>Tổng khấu trừ</span><strong style={{ color: 'var(--red)' }}>-{money(selectedPayslip.total_deduction)}</strong></div>
-        <div className="net-row"><span>Thực lãnh (Net)</span><strong style={{ color: 'var(--green)' }}>{money(selectedPayslip.net_salary)}</strong></div>
-      </div>}
-    </Modal>
+    <PayslipModal
+      data={selectedPayslip ? {
+        item: selectedPayslip,
+        period: selectedPayslip.period || {
+          salary_name: selectedPayslip.salary_name,
+          salary_month: selectedPayslip.salary_month,
+          salary_year: selectedPayslip.salary_year
+        },
+        employee: e,
+        company: payslipCompany || {}
+      } : null}
+      onClose={() => setSelectedPayslip(null)}
+      notify={notify}
+    />
   </>;
 }
 

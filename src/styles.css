@@ -2145,7 +2145,7 @@ html[data-theme="dark"] .scanner-feedback.success{background:#12372a;border-colo
   z-index:45;
   display:flex;
   box-shadow:2px 0 12px rgba(10,25,56,.08);
-  transition:transform .22s ease;
+  transition:transform .22s ease,width .22s ease;
 }
 
 /* Far-left Icon Rail */
@@ -2294,16 +2294,59 @@ html[data-theme="dark"] .scanner-feedback.success{background:#12372a;border-colo
   display:flex;
   flex-direction:column;
   overflow:hidden;
+  transition:width .22s ease,opacity .18s ease;
+}
+.base-ui-shell.subnav-collapsed{
+  --base-sidebar-total:var(--base-rail);
+}
+.base-ui-shell.subnav-collapsed .base-subnav{
+  width:0;
+  flex:0 0 0px;
+  opacity:0;
+  pointer-events:none;
 }
 .base-subnav-head{
   padding:14px 14px 12px;
   border-bottom:1px solid rgba(255,255,255,.1);
+}
+.base-subnav-head-row{
+  display:flex;
+  align-items:center;
+  gap:6px;
+}
+.base-subnav-collapse-btn{
+  width:24px;
+  height:24px;
+  border:0;
+  border-radius:6px;
+  background:transparent;
+  color:rgba(255,255,255,.78);
+  display:grid;
+  place-items:center;
+  padding:0;
+  flex:0 0 auto;
+  cursor:pointer;
+  transition:background .15s,color .15s;
+}
+.base-subnav-collapse-btn:hover{
+  background:rgba(255,255,255,.14);
+  color:#fff;
+}
+.base-subnav-collapse-btn svg{
+  width:16px;
+  height:16px;
+}
+.base-rail-expand{
+  background:rgba(255,255,255,.08);
+  color:#fff;
 }
 .base-subnav-title{
   display:flex;
   align-items:center;
   gap:8px;
   color:#fff;
+  min-width:0;
+  flex:1;
 }
 .base-subnav-title svg{
   width:16px;
@@ -2438,6 +2481,7 @@ html[data-theme="dark"] .scanner-feedback.success{background:#12372a;border-colo
   margin-left:var(--base-sidebar-total);
   min-height:100vh;
   background:#f8fafc;
+  transition:margin-left .22s ease,width .22s ease,max-width .22s ease;
 }
 :root[data-theme="dark"] .base-ui-shell .base-main-area{
   background:#0f1623;
@@ -3225,8 +3269,9 @@ html[data-theme="dark"] .base-ui-shell .scanner-mode-tabs>button.active{
 .ts-cal-legend i.ts-leave{background:#eff6ff;border-color:#bfdbfe;}
 .ts-cal-legend i.ts-hol{background:#f5f3ff;border-color:#ddd6fe;}
 .ts-cal-legend i.ts-wk{background:var(--surface2);}
+.ts-cal-legend i.ts-unpaid{background:#fef2f2;border-color:#fecaca;}
 
-.ts-cal-day.ts-unpaid{background:#f8fafc;border-color:#cbd5e1;color:#475569;}
+.ts-cal-day.ts-unpaid,.timesheet-table .ts-unpaid{background:#fef2f2;border-color:#fecaca;color:#991b1b;}
 .base-ui-shell .leave-filters{
   grid-template-columns:minmax(220px,1.5fr) repeat(3,minmax(160px,1fr)) !important;
 }

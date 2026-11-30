@@ -12,6 +12,7 @@ import { useAuth } from '../hooks/useAuth';
 import BiometricScanner from '../components/BiometricScanner';
 import AttendanceImport from '../components/AttendanceImport';
 import EmployeeBadgeCard from '../components/EmployeeBadgeCard';
+import TimesheetCalendar from '../components/TimesheetCalendar';
 import {
   attendanceStatusLabel, extractFaceDescriptor, isWebAuthnAvailable,
   methodLabel, registerWebAuthnFingerprint
@@ -21,7 +22,7 @@ import {isValidDate,isValidNumber,isValidTime} from '../lib/validation';
 export default function Attendance() {
   const { has } = useAuth();
   const canManage = has('attendance.manage');
-  const [tab, setTab] = useState('terminal');
+  const [tab, setTab] = useState(() => (canManage ? 'terminal' : 'timesheet'));
   const [overview, setOverview] = useState(null);
   const [biometrics, setBiometrics] = useState([]);
   const [lookups, setLookups] = useState({ branches: [], departments: [] });
@@ -38,6 +39,7 @@ export default function Attendance() {
 
   // Shifts & Holidays
   const [holidays, setHolidays] = useState([]);
+  const [holidayYear, setHolidayYear] = useState('');
   const [openShift, setOpenShift] = useState(false);
   const [openHoliday, setOpenHoliday] = useState(false);
 
@@ -134,7 +136,7 @@ export default function Attendance() {
       title="Chấm công thông minh đa phương thức"
       subtitle="Quét khuôn mặt, quét bảng tên QR/Barcode, dấu vân tay, bảng công tháng và đồng bộ tiền lương."
       actions={<>
-        <Link className="btn ghost" to="/kiosk"><Maximize2 size={16} /> Mở Kiosk toàn màn hình</Link>
+        {canManage && <Link className="btn ghost" to="/kiosk"><Maximize2 size={16} /> Mở Kiosk toàn màn hình</Link>}
         {canManage && <button className="btn primary" onClick={() => setManualModal(true)}><Plus size={16} /> Chấm công thủ công</button>}
       </>}
     />
@@ -149,9 +151,9 @@ export default function Attendance() {
     </div>
 
     <div className="attendance-tabs" role="tablist">
-      <button type="button" className={tab === 'terminal' ? 'active' : ''} onClick={() => setTab('terminal')}>
+      {canManage && <button type="button" className={tab === 'terminal' ? 'active' : ''} onClick={() => setTab('terminal')}>
         <ScanFace size={16} /> Máy chấm công
-      </button>
+      </button>}
       <button type="button" className={tab === 'timesheet' ? 'active' : ''} onClick={() => setTab('timesheet')}>
         <CalendarDays size={16} /> Bảng công tháng
       </button>
@@ -169,7 +171,7 @@ export default function Attendance() {
       </button>}
     </div>
 
-    {tab === 'terminal' && <div className="attendance-terminal-grid">
+    {tab === 'terminal' && canManage && <div className="attendance-terminal-grid">
       <section className="card attendance-scanner-card">
         <div className="card-head">
           <div>
@@ -285,7 +287,7 @@ export default function Attendance() {
                   </button>
                 </td>
                 <td><strong>{row.present_days}</strong> <span className="muted-inline">ngày</span></td>
-                <td>Phép: <strong>{row.paid_leave_days}</strong>{row.unpaid_leave_days > 0 ? <> · Không lương: <strong>{row.unpaid_leave_days}</strong></> : null} · Lễ: <strong>{row.holiday_days}</strong></td>
+                <td>Phép: <strong>{row.paid_leave_days}</strong>{row.unpaid_leave_days > 0 ? <> · Không phép (lương): <strong>{row.unpaid_leave_days}</strong></> : null} · Lễ: <strong>{row.holiday_days}</strong></td>
                 <td>{row.late_count > 0 ? <span className="badge warning">{row.late_count} lần</span> : <span className="badge success">Đúng giờ</span>}</td>
                 <td>{row.overtime_hours > 0 ? <strong>{row.overtime_hours}h</strong> : '0h'}</td>
                 <td>
@@ -331,6 +333,7 @@ export default function Attendance() {
                 const cls = c.type === 'weekend' ? 'ts-wk'
                   : c.type === 'holiday' ? 'ts-hol'
                   : c.type === 'paid_leave' ? 'ts-leave'
+                  : c.type === 'unpaid_leave' ? 'ts-unpaid'
                   : c.type === 'late' || c.type === 'late_and_early' ? 'ts-late'
                   : c.type === 'present' || c.type === 'early_leave' ? 'ts-ok'
                   : 'ts-empty';
@@ -431,15 +434,25 @@ export default function Attendance() {
 
       <section className="card">
         <div className="card-head">
-          <div><h3>Ngày lễ hưởng lương</h3><p>Tự động cộng công lễ khi tổng hợp bảng công tháng</p></div>
-          {canManage && <button type="button" className="btn primary small" onClick={() => setOpenHoliday(true)}><Plus size={15} /> Thêm ngày lễ</button>}
+          <div><h3>Ngày lễ hưởng lương</h3><p>Tự động cập nhật ngày lễ theo năm mới và cộng công lễ khi tổng hợp bảng công</p></div>
+          <div className="page-actions">
+            <select value={holidayYear} onChange={e => setHolidayYear(e.target.value)}>
+              <option value="">Tất cả năm</option>
+              {[...new Set([year - 1, year, year + 1, ...holidays.map(h => Number(String(h.holiday_date || '').slice(0, 4))).filter(Boolean)])]
+                .sort((a, b) => a - b)
+                .map(y => <option key={y} value={String(y)}>Năm {y}</option>)}
+            </select>
+            {canManage && <button type="button" className="btn primary small" onClick={() => setOpenHoliday(true)}><Plus size={15} /> Thêm ngày lễ</button>}
+          </div>
         </div>
         <div className="simple-list">
-          {holidays.map(h => <div key={h.id}>
-            <span><strong>{h.holiday_name}</strong><small>{fmtDate(h.holiday_date)} · {Number(h.is_paid) === 1 ? 'Hưởng nguyên lương' : 'Nghỉ không lương'}</small></span>
-            {canManage && <button type="button" className="icon-btn danger" onClick={() => deleteHoliday(h.id)}><Trash2 size={15} /></button>}
-          </div>)}
-          {!holidays.length && <Empty title="Chưa có ngày lễ" />}
+          {holidays
+            .filter(h => !holidayYear || String(h.holiday_date || '').startsWith(`${holidayYear}-`))
+            .map(h => <div key={h.id}>
+              <span><strong>{h.holiday_name}</strong><small>{fmtDate(h.holiday_date)} · {Number(h.is_paid) === 1 ? 'Hưởng nguyên lương' : 'Nghỉ không lương'}</small></span>
+              {canManage && <button type="button" className="icon-btn danger" onClick={() => deleteHoliday(h.id)}><Trash2 size={15} /></button>}
+            </div>)}
+          {!holidays.filter(h => !holidayYear || String(h.holiday_date || '').startsWith(`${holidayYear}-`)).length && <Empty title="Chưa có ngày lễ" />}
         </div>
       </section>
     </div>}
@@ -501,64 +514,9 @@ export default function Attendance() {
     </Modal>
 
     <Modal open={Boolean(tsDetailRow)} onClose={() => setTsDetailRow(null)} title={`Lịch chấm công tháng ${String(month).padStart(2, '0')}/${year} — ${tsDetailRow?.full_name || ''}`} wide>
-      {tsDetailRow && timesheet && <TimesheetCalendarModal row={tsDetailRow} month={month} year={year} daysInMonth={timesheet.daysInMonth} standardWorkDays={timesheet.standardWorkDays || 26} />}
+      {tsDetailRow && timesheet && <TimesheetCalendar row={tsDetailRow} month={month} year={year} daysInMonth={timesheet.daysInMonth} standardWorkDays={timesheet.standardWorkDays || 26} />}
     </Modal>
   </>;
-}
-
-function TimesheetCalendarModal({ row, month, year, daysInMonth, standardWorkDays }) {
-  const firstWeekday = (new Date(year, month - 1, 1).getDay() + 6) % 7; // 0 = Mon
-  const cells = [];
-  for (let i = 0; i < firstWeekday; i++) cells.push(null);
-  for (let d = 1; d <= daysInMonth; d++) cells.push(d);
-
-  return <div className="ts-cal-wrap">
-    <div className="ts-cal-summary">
-      <span>Công làm: <strong>{row.present_days}</strong></span>
-      <span>Nghỉ có phép: <strong>{row.paid_leave_days}</strong></span>
-      {row.unpaid_leave_days > 0 && <span>Nghỉ không lương: <strong>{row.unpaid_leave_days}</strong></span>}
-      <span>Nghỉ lễ: <strong>{row.holiday_days}</strong></span>
-      <span>Đi muộn: <strong>{row.late_count} lần</strong></span>
-      <span>OT: <strong>{row.overtime_hours}h</strong></span>
-      <span>Tổng tính lương: <strong>{row.payable_work_days}/{standardWorkDays} ngày</strong></span>
-    </div>
-
-    <div className="ts-cal-weekdays">
-      {['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'].map(w => <div key={w}>{w}</div>)}
-    </div>
-
-    <div className="ts-cal-grid">
-      {cells.map((d, idx) => {
-        if (!d) return <div key={`empty-${idx}`} className="ts-cal-day empty" />;
-        const c = row.days?.[d] || {};
-        const cls = c.type === 'weekend' ? 'ts-wk'
-          : c.type === 'holiday' ? 'ts-hol'
-          : c.type === 'paid_leave' ? 'ts-leave'
-          : c.type === 'unpaid_leave' ? 'ts-unpaid'
-          : c.type === 'late' || c.type === 'late_and_early' ? 'ts-late'
-          : c.type === 'present' || c.type === 'early_leave' ? 'ts-ok'
-          : 'ts-empty';
-        const statusText = c.type === 'weekend' ? 'Cuối tuần'
-          : c.type === 'holiday' ? 'Nghỉ lễ'
-          : c.type === 'paid_leave' ? (c.label || 'Nghỉ có phép')
-          : c.type === 'unpaid_leave' ? (c.label || 'Nghỉ không lương')
-          : c.check_in ? `${c.check_in} - ${c.check_out || '?'}`
-          : (c.label || 'Chưa có công');
-        return <div key={d} className={`ts-cal-day ${cls}`}>
-          <div className="ts-cal-num">{d}{c.unit ? <em>{c.unit} công</em> : c.type === 'unpaid_leave' ? <em>0 công</em> : null}</div>
-          <small>{statusText}</small>
-        </div>;
-      })}
-    </div>
-
-    <div className="ts-cal-legend">
-      <span><i className="ts-ok" /> Đúng giờ</span>
-      <span><i className="ts-late" /> Đi muộn / về sớm</span>
-      <span><i className="ts-leave" /> Nghỉ phép</span>
-      <span><i className="ts-hol" /> Nghỉ lễ</span>
-      <span><i className="ts-wk" /> Cuối tuần</span>
-    </div>
-  </div>;
 }
 
 function EnrollmentDialog({ emp, mode, canManage, onDone }) {
