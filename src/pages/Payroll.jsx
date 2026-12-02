@@ -3,7 +3,7 @@ import {Calculator,CalendarDays,Eye,Plus,RefreshCw,Save,Search,Settings2,UsersRo
 import {api} from '../lib/api';
 import {Loading,PageHeader,Badge,Modal,Empty,Toast} from '../components/ui';
 import PayslipModal from '../components/PayslipModal';
-import {money} from '../lib/format';
+import {fmtDate,money} from '../lib/format';
 import {useAuth} from '../hooks/useAuth';
 import {isValidNumber} from '../lib/validation';
 
@@ -137,10 +137,10 @@ export default function Payroll(){
 
     {period&&<>
       <section className="payroll-summary-grid">
-        <PayrollStat label="Nhân sự" value={items.length} icon={UsersRound}/>
-        <PayrollStat label="Tổng Gross" value={money(period.total_gross)} icon={WalletCards}/>
-        <PayrollStat label="Khấu trừ" value={money(period.total_deduction)} icon={Calculator}/>
-        <PayrollStat label="Thực lãnh" value={money(period.total_net)} icon={Save}/>
+        <PayrollStat label="Nhân sự" value={items.length} icon={UsersRound} tone="info"/>
+        <PayrollStat label="Tổng Gross" value={money(period.total_gross)} icon={WalletCards} tone="primary"/>
+        <PayrollStat label="Khấu trừ" value={money(period.total_deduction)} icon={Calculator} tone="warning"/>
+        <PayrollStat label="Thực lãnh" value={money(period.total_net)} icon={Save} tone="success"/>
       </section>
 
       <section className="card payroll-workspace">
@@ -153,15 +153,13 @@ export default function Payroll(){
 
         <div className="payroll-filterbar">
           <label className="search-box"><Search/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Tìm nhân viên theo tên, mã NV, chức vụ..."/></label>
-          <select value={modeFilter} onChange={e=>setModeFilter(e.target.value)}>
-            <option value="all">Tất cả chế độ khấu trừ ({items.length})</option>
-            <option value="auto">Khấu trừ tự động</option>
-            <option value="manual">Đã chỉnh tay</option>
-          </select>
+          <div className="payroll-mode-tabs" role="tablist" aria-label="Chế độ khấu trừ">
+            <button type="button" role="tab" aria-selected={modeFilter==='all'} className={`payroll-mode-tab ${modeFilter==='all'?'active':''}`} onClick={()=>setModeFilter('all')}>Tất cả ({items.length})</button>
+            <button type="button" role="tab" aria-selected={modeFilter==='auto'} className={`payroll-mode-tab ${modeFilter==='auto'?'active':''}`} onClick={()=>setModeFilter('auto')}>Tự động</button>
+            <button type="button" role="tab" aria-selected={modeFilter==='manual'} className={`payroll-mode-tab ${modeFilter==='manual'?'active':''}`} onClick={()=>setModeFilter('manual')}>Chỉnh tay</button>
+          </div>
           <span className="payroll-filter-count">Hiển thị {filteredItems.length}/{items.length} nhân sự</span>
         </div>
-
-        <div className="payroll-policy-note"><Settings2/><span><strong>Khấu trừ tự động:</strong> BHXH {settingsSnapshot.bhxh_employee_rate}% · BHYT {settingsSnapshot.bhyt_employee_rate}% · BHTN {settingsSnapshot.bhtn_employee_rate}% · giảm trừ bản thân {money(settingsSnapshot.personal_deduction)} · người phụ thuộc {money(settingsSnapshot.dependent_deduction)}.</span></div>
 
         <div className="table-wrap payroll-table-wrap"><table className="payroll-detail-table">
           <thead><tr><th>Nhân viên</th><th>Lương áp dụng</th><th>Ngày công</th><th>Thu nhập (Gross)</th><th>Khấu trừ</th><th>Thực lãnh</th><th className="actions-col">Thao tác</th></tr></thead>
@@ -189,17 +187,16 @@ function PayrollRow({item,canEdit,canViewSensitive,localPatch,save,openPayslip,o
   const totalInsurance=(Number(item.social_insurance_employee)||0)+(Number(item.health_insurance_employee)||0)+(Number(item.unemployment_insurance_employee)||0);
   return <tr className={isManual?'manual-deduction-row':''}>
     <td className="payroll-person">
-      <strong>{e.full_name||`NV #${item.employee_id}`}</strong>
-      <small>{e.employee_code||''}{age!==null?` · ${age} tuổi`:''}{e.position_name?` · ${e.position_name}`:''}</small>
-      <div className="payroll-row-badges"><Badge value={e.employment_status}/><span className={`payroll-mode-badge ${isManual?'manual':'automatic'}`}>{isManual?'Chỉnh tay':'Tự động'}</span></div>
+      <div className="payroll-person-top">
+        <strong>{e.full_name||`NV #${item.employee_id}`}</strong>
+        {isManual&&<span className="payroll-mode-badge manual">Chỉnh tay</span>}
+      </div>
+      <small>{e.employee_code||''}{e.position_name?` · ${e.position_name}`:''}{age!==null?` · ${age}t`:''}</small>
     </td>
-    <td className="money-cell applied"><strong>{money(item.applied_salary)}</strong><small className="block">{e.employment_status==='probation'?`Thử việc · Chính thức: ${money(item.base_salary)}`:'Lương chính thức'}</small></td>
+    <td className="money-cell applied"><strong>{money(item.applied_salary)}</strong></td>
     <td className="payroll-days-cell">{canEdit?<div className="payroll-days-inline"><input className="payroll-number days" type="number" min="0" step="0.5" value={item.actual_work_days??0} onChange={e=>num('actual_work_days',e.target.value)} onBlur={e=>commit('actual_work_days',e.target.value)}/><span>/ {item.standard_work_days||26}</span></div>:<span>{item.actual_work_days} / {item.standard_work_days||26}</span>}</td>
-    <td className="money-cell gross"><strong>{money(item.gross_salary)}</strong><small className="block">Công: {money(item.salary_by_work_days)} · PC: {money(item.allowance_total)}</small></td>
-    <td className="money-cell">
-      <strong>{money(item.total_deduction)}</strong>
-      <small className="block">BH: {money(totalInsurance)} · TNCN: {money(item.personal_income_tax)}</small>
-    </td>
+    <td className="money-cell gross"><strong>{money(item.gross_salary)}</strong></td>
+    <td className="money-cell"><strong>{money(item.total_deduction)}</strong></td>
     <td className="money-cell net"><strong>{money(item.net_salary)}</strong></td>
     <td><div className="row-actions">{canEdit&&<button type="button" className="icon-button small" title="Chỉnh chi tiết lương, khấu trừ, OT, thưởng" aria-label="Chỉnh chi tiết lương, khấu trừ, OT, thưởng" onClick={openEditor}><Calculator/></button>}<button type="button" className="icon-button small" title="Xem phiếu lương & tải PDF" aria-label="Xem phiếu lương & tải PDF" onClick={openPayslip}><Eye/></button>{canEdit&&isManual&&<button type="button" className="icon-button small" title="Khôi phục tự động" aria-label="Khôi phục tự động" onClick={()=>save({force_auto:true,manual_deductions:false})}><RefreshCw/></button>}</div></td>
   </tr>;
@@ -416,7 +413,7 @@ function PayrollItemForm({item,done,onCancel}){
   </form>;
 }
 
-function PayrollStat({label,value,icon:Icon}){return <div className="card payroll-stat"><span><Icon/></span><div><small>{label}</small><strong>{value}</strong></div></div>}
+function PayrollStat({label,value,icon:Icon,tone='default'}){return <div className={`card payroll-stat payroll-stat-${tone}`}><span><Icon/></span><div><small>{label}</small><strong>{value}</strong></div></div>}
 
 function PeriodForm({initialSettings,done,onCancel}){
   const now=new Date();
@@ -434,6 +431,7 @@ function PeriodForm({initialSettings,done,onCancel}){
 
 function SettingsForm({initial,versions,canEdit,done,onCancel}){
   const [f,setF]=useState(()=>normalizeSettings(initial));
+  useEffect(()=>{setF(normalizeSettings(initial))},[initial]);
   const [busy,setBusy]=useState(false),[error,setError]=useState('');
   const set=(k,v)=>setF(x=>({...x,[k]:v}));
   const save=async e=>{e.preventDefault();setBusy(true);setError('');try{await api('/payroll/settings',{method:'PUT',body:JSON.stringify(f)});done()}catch(e){setError(e.message)}finally{setBusy(false)}};
@@ -441,25 +439,70 @@ function SettingsForm({initial,versions,canEdit,done,onCancel}){
   return <form className="form-stack payroll-settings-form" onSubmit={save}>
     {error&&<div className="form-error">{error}</div>}
     <div className="payroll-settings-note"><Settings2/><span>Tham số được xác định theo ngày hiệu lực và phiên bản. Kỳ lương mới nhận snapshot cấu hình tại thời điểm tạo; kỳ cũ tiếp tục dùng snapshot đã lưu.</span></div>
-    <div className="two-col"><label>Phiên bản<input required value={f.version} disabled={!canEdit} onChange={e=>set('version',e.target.value)}/></label><label>Ngày hiệu lực<input required type="date" value={f.effective_from} disabled={!canEdit} onChange={e=>set('effective_from',e.target.value)}/></label></div>
-    <div className="three-col"><label>BHXH người lao động (%)<input type="number" min="0" step="0.1" value={f.bhxh_employee_rate} disabled={!canEdit} onChange={e=>set('bhxh_employee_rate',e.target.value)}/></label><label>BHYT người lao động (%)<input type="number" min="0" step="0.1" value={f.bhyt_employee_rate} disabled={!canEdit} onChange={e=>set('bhyt_employee_rate',e.target.value)}/></label><label>BHTN người lao động (%)<input type="number" min="0" step="0.1" value={f.bhtn_employee_rate} disabled={!canEdit} onChange={e=>set('bhtn_employee_rate',e.target.value)}/></label></div>
-    <div className="two-col"><label>Giảm trừ bản thân<input type="number" min="0" step="100000" value={f.personal_deduction} disabled={!canEdit} onChange={e=>set('personal_deduction',e.target.value)}/></label><label>Giảm trừ / người phụ thuộc<input type="number" min="0" step="100000" value={f.dependent_deduction} disabled={!canEdit} onChange={e=>set('dependent_deduction',e.target.value)}/></label></div>
-    <div className="pit-brackets"><strong>Biểu thuế TNCN lũy tiến</strong>{(f.pit_brackets||[]).map((b,i)=><div key={i}><span>Bậc {i+1}</span><label>Đến (đ/tháng)<input type="number" disabled={!canEdit||i===f.pit_brackets.length-1} value={b.up_to??''} onChange={e=>setF(x=>({...x,pit_brackets:x.pit_brackets.map((v,j)=>j===i?{...v,up_to:e.target.value}:v)}))}/></label><label>Thuế suất (%)<input type="number" min="0" step="1" value={b.rate} disabled={!canEdit} onChange={e=>setF(x=>({...x,pit_brackets:x.pit_brackets.map((v,j)=>j===i?{...v,rate:e.target.value}:v)}))}/></label></div>)}</div>
-    <div><strong>Lịch sử phiên bản</strong><div className="table-wrap"><table><thead><tr><th>Phiên bản</th><th>Ngày hiệu lực</th><th>BHXH</th><th>BHYT</th><th>BHTN</th><th>Giảm trừ bản thân</th><th>Người phụ thuộc</th></tr></thead><tbody>{history.map((item,index)=><tr key={item.version||index}><td>{item.version||'Chưa gán phiên bản'}</td><td>{dateVN(item.effective_from)}</td><td>{item.bhxh_employee_rate??'—'}%</td><td>{item.bhyt_employee_rate??'—'}%</td><td>{item.bhtn_employee_rate??'—'}%</td><td>{money(item.personal_deduction)}</td><td>{money(item.dependent_deduction)}</td></tr>)}</tbody></table></div></div>
+
+    <div className="ps-section">
+      <h4 className="ps-section-title">Thông tin phiên bản</h4>
+      <div className="two-col">
+        <label>Phiên bản<input required value={f.version} disabled={!canEdit} onChange={e=>set('version',e.target.value)}/></label>
+        <label>Ngày hiệu lực<input required type="date" value={f.effective_from} disabled={!canEdit} onChange={e=>set('effective_from',e.target.value)}/></label>
+      </div>
+    </div>
+
+    <div className="ps-section">
+      <h4 className="ps-section-title">Tỷ lệ bảo hiểm &amp; Giảm trừ gia cảnh</h4>
+      <div className="three-col">
+        <label>BHXH NLĐ (%)<input type="number" min="0" step="0.1" value={f.bhxh_employee_rate} disabled={!canEdit} onChange={e=>set('bhxh_employee_rate',e.target.value)}/></label>
+        <label>BHYT NLĐ (%)<input type="number" min="0" step="0.1" value={f.bhyt_employee_rate} disabled={!canEdit} onChange={e=>set('bhyt_employee_rate',e.target.value)}/></label>
+        <label>BHTN NLĐ (%)<input type="number" min="0" step="0.1" value={f.bhtn_employee_rate} disabled={!canEdit} onChange={e=>set('bhtn_employee_rate',e.target.value)}/></label>
+      </div>
+      <div className="two-col">
+        <label>Giảm trừ bản thân (₫)<input type="number" min="0" step="100000" value={f.personal_deduction} disabled={!canEdit} onChange={e=>set('personal_deduction',e.target.value)}/></label>
+        <label>Giảm trừ / người phụ thuộc (₫)<input type="number" min="0" step="100000" value={f.dependent_deduction} disabled={!canEdit} onChange={e=>set('dependent_deduction',e.target.value)}/></label>
+      </div>
+    </div>
+
+    <div className="ps-section">
+      <h4 className="ps-section-title">Biểu thuế TNCN lũy tiến</h4>
+      <div className="pit-brackets">
+        {(f.pit_brackets||[]).map((b,i)=><div key={i} className="pit-bracket-row">
+          <span className="pit-tier">Bậc {i+1}</span>
+          <label>Đến (₫/tháng)<input type="number" disabled={!canEdit||i===f.pit_brackets.length-1} placeholder={i===f.pit_brackets.length-1?'Không giới hạn':''} value={b.up_to??''} onChange={e=>setF(x=>({...x,pit_brackets:x.pit_brackets.map((v,j)=>j===i?{...v,up_to:e.target.value}:v)}))}/></label>
+          <label>Thuế suất (%)<input type="number" min="0" step="1" value={b.rate} disabled={!canEdit} onChange={e=>setF(x=>({...x,pit_brackets:x.pit_brackets.map((v,j)=>j===i?{...v,rate:e.target.value}:v)}))}/></label>
+        </div>)}
+      </div>
+    </div>
+
+    <div className="ps-section">
+      <h4 className="ps-section-title">Lịch sử phiên bản</h4>
+      <div className="table-wrap ps-history-wrap">
+        <table>
+          <thead><tr><th>Phiên bản</th><th>Hiệu lực</th><th>BHXH</th><th>BHYT</th><th>BHTN</th><th>Bản thân</th><th>Phụ thuộc</th></tr></thead>
+          <tbody>{history.map((item,index)=><tr key={item.version||index}><td><strong>{item.version||'Chưa gán'}</strong></td><td>{fmtDate(item.effective_from)}</td><td>{item.bhxh_employee_rate??'—'}%</td><td>{item.bhyt_employee_rate??'—'}%</td><td>{item.bhtn_employee_rate??'—'}%</td><td>{money(item.personal_deduction)}</td><td>{money(item.dependent_deduction)}</td></tr>)}</tbody>
+        </table>
+      </div>
+    </div>
+
     {!canEdit&&<div className="payroll-settings-note">Chỉ Super Admin được tạo hoặc thay đổi phiên bản cấu hình.</div>}
-    <div className="modal-actions"><button type="button" className="btn" onClick={onCancel}>Đóng</button>{canEdit&&<button className="btn primary" disabled={busy}><Save/> {busy?'Đang lưu...':'Lưu phiên bản mới'}</button>}</div>
+    <div className="modal-actions"><button type="button" className="btn ghost" onClick={onCancel}>Đóng</button>{canEdit&&<button className="btn primary" disabled={busy}><Save/> {busy?'Đang lưu...':'Lưu phiên bản mới'}</button>}</div>
   </form>;
 }
 
 function periodKey(p){return String(p.manage_id||p.id||p._id||'')}
 function dateInput(v){if(!v)return '';const d=new Date(v);return Number.isNaN(d.getTime())?'':d.toISOString().slice(0,10)}
 function normalizeSettings(settings){
+  const s=settings&&typeof settings==='object'?settings:{};
+  const brackets=Array.isArray(s.pit_brackets)&&s.pit_brackets.length?s.pit_brackets:LEGAL_DEFAULTS_2026.pit_brackets.map(bracket=>({...bracket}));
   return {
     ...LEGAL_DEFAULTS_2026,
-    ...settings,
-    effective_from:dateInput(settings?.effective_from)||LEGAL_DEFAULTS_2026.effective_from,
-    version:settings?.version||LEGAL_DEFAULTS_2026.version,
-    pit_brackets:settings?.pit_brackets||LEGAL_DEFAULTS_2026.pit_brackets.map(bracket=>({...bracket}))
+    ...s,
+    bhxh_employee_rate:s.bhxh_employee_rate??LEGAL_DEFAULTS_2026.bhxh_employee_rate,
+    bhyt_employee_rate:s.bhyt_employee_rate??LEGAL_DEFAULTS_2026.bhyt_employee_rate,
+    bhtn_employee_rate:s.bhtn_employee_rate??LEGAL_DEFAULTS_2026.bhtn_employee_rate,
+    personal_deduction:s.personal_deduction??LEGAL_DEFAULTS_2026.personal_deduction,
+    dependent_deduction:s.dependent_deduction??LEGAL_DEFAULTS_2026.dependent_deduction,
+    effective_from:dateInput(s.effective_from)||LEGAL_DEFAULTS_2026.effective_from,
+    version:s.version||LEGAL_DEFAULTS_2026.version,
+    pit_brackets:brackets
   };
 }
 

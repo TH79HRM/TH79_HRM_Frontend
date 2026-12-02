@@ -293,19 +293,11 @@ export default function BiometricScanner({
   const activeList = employees.length ? employees : biometrics;
 
   return <div className={`scanner-shell ${kioskMode ? 'is-kiosk' : ''}`}>
-    <div className="scanner-mode-tabs" role="tablist" aria-label="Phương thức chấm công">
-      <button type="button" className={method === 'face' ? 'active' : ''} onClick={() => setMethod('face')}>
+    <div className="scanner-mode-header">
+      <div className="scanner-mode-badge">
         <ScanFace size={18} />
-        <div><strong>Quét khuôn mặt</strong><small>Tự căn chỉnh & chụp</small></div>
-      </button>
-      <button type="button" className={method === 'badge' ? 'active' : ''} onClick={() => setMethod('badge')}>
-        <QrCode size={18} />
-        <div><strong>Quét bảng tên</strong><small>QR / Barcode / Mã NV</small></div>
-      </button>
-      <button type="button" className={method === 'fingerprint' ? 'active' : ''} onClick={() => setMethod('fingerprint')}>
-        <Fingerprint size={18} />
-        <div><strong>Dấu vân tay</strong><small>Cảm biến / Windows Hello</small></div>
-      </button>
+        <div><strong>Chấm công bằng khuôn mặt</strong><small>Tự động nhận diện &amp; chụp khi ổn định</small></div>
+      </div>
     </div>
 
     <div className="scanner-toolbar">

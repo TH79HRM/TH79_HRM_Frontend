@@ -2,7 +2,8 @@ import {useEffect,useState} from 'react';
 import {Link,useNavigate} from 'react-router-dom';
 import {
   Users,Clock3,Files,Inbox,ChevronRight,
-  Building2,CircleCheck,Search,Plus,ArrowRight,AlertTriangle
+  Building2,CircleCheck,Search,Plus,ArrowRight,AlertTriangle,
+  WalletCards,FileText,UserCheck
 } from 'lucide-react';
 import {api} from '../lib/api';
 import {Loading,PageHeader,StatCard,Badge,Empty} from '../components/ui';
@@ -31,6 +32,11 @@ export default function Dashboard(){
   const displayName=user?.full_name||user?.username||'Admin';
   const today=new Intl.DateTimeFormat('vi-VN',{weekday:'long',day:'2-digit',month:'2-digit',year:'numeric'}).format(new Date());
   const alertItems=(smart.items||[]).slice(0,8);
+  const activeCount=Math.max(1,Number(s.active)||Number(s.total)||1);
+  const checkedIn=Number(d.attendanceToday?.checked_in)||0;
+  const lateCount=Number(d.attendanceToday?.late)||0;
+  const attendanceRate=Math.min(100,Math.round((checkedIn/activeCount)*100));
+  const docPercent=Math.min(100,Math.max(0,Number(docs.percent)||0));
 
   return <div className="dash-page">
     <PageHeader
@@ -73,10 +79,68 @@ export default function Dashboard(){
       <StatCard
         icon={Files}
         label="Hồ sơ số hóa"
-        value={`${docs.percent||0}%`}
+        value={`${docPercent}%`}
         detail={docs.missingEmployees?`Còn thiếu ${docs.missingEmployees} nhân sự`:'Đầy đủ hồ sơ bắt buộc'}
         tone={docs.missingEmployees?'violet':'green'}
       />
+    </div>
+
+    <div className="dash-quick-actions" aria-label="Lối tắt nhanh">
+      <Link className="dash-quick-pill" to="/attendance"><Clock3 size={15}/> Chấm công hôm nay</Link>
+      {has('payroll.view')&&<Link className="dash-quick-pill" to="/payroll"><WalletCards size={15}/> Bảng lương</Link>}
+      <Link className="dash-quick-pill" to="/self-service/requests"><Inbox size={15}/> Duyệt yêu cầu {d.pendingSelfService>0&&<em>{d.pendingSelfService}</em>}</Link>
+      <Link className="dash-quick-pill" to="/contracts"><FileText size={15}/> Hợp đồng</Link>
+      <Link className="dash-quick-pill" to="/employees"><Users size={15}/> Hồ sơ nhân sự</Link>
+    </div>
+
+    <div className="dash-pulse-grid">
+      <section className="card dash-pulse-card">
+        <div className="dash-pulse-head">
+          <span className="dash-pulse-icon green"><UserCheck size={17}/></span>
+          <div>
+            <small>Tỷ lệ đi làm hôm nay</small>
+            <strong>{attendanceRate}%</strong>
+          </div>
+          <span className="dash-pulse-meta">{checkedIn}/{s.active||s.total||0} NV</span>
+        </div>
+        <div className="dash-progress-track"><div className="dash-progress-fill green" style={{width:`${attendanceRate}%`}}/></div>
+        <div className="dash-pulse-foot">
+          <span>Đi muộn: <b>{lateCount}</b> lượt</span>
+          <Link to="/attendance">Chi tiết <ArrowRight size={13}/></Link>
+        </div>
+      </section>
+
+      <section className="card dash-pulse-card">
+        <div className="dash-pulse-head">
+          <span className="dash-pulse-icon blue"><Files size={17}/></span>
+          <div>
+            <small>Tiến độ số hóa hồ sơ</small>
+            <strong>{docPercent}%</strong>
+          </div>
+          <span className="dash-pulse-meta">{docs.completed||0} hoàn tất</span>
+        </div>
+        <div className="dash-progress-track"><div className="dash-progress-fill blue" style={{width:`${docPercent}%`}}/></div>
+        <div className="dash-pulse-foot">
+          <span>{docs.missingEmployees?`Thiếu ${docs.missingEmployees} nhân sự`:'Đã đủ hồ sơ bắt buộc'}</span>
+          <Link to="/employees">Kiểm tra <ArrowRight size={13}/></Link>
+        </div>
+      </section>
+
+      <section className="card dash-pulse-card">
+        <div className="dash-pulse-head">
+          <span className="dash-pulse-icon amber"><AlertTriangle size={17}/></span>
+          <div>
+            <small>Cảnh báo &amp; theo dõi</small>
+            <strong>{smart.total||0} mục</strong>
+          </div>
+          <span className={`dash-pulse-meta ${smart.urgent>0?'urgent':''}`}>{smart.urgent||0} ưu tiên cao</span>
+        </div>
+        <div className="dash-progress-track"><div className="dash-progress-fill amber" style={{width:`${smart.total?Math.min(100,Math.round(((smart.urgent||0)/smart.total)*100)):0}%`}}/></div>
+        <div className="dash-pulse-foot">
+          <span>Yêu cầu chờ duyệt: <b>{d.pendingSelfService||0}</b></span>
+          <Link to="/self-service/requests">Xử lý ngay <ArrowRight size={13}/></Link>
+        </div>
+      </section>
     </div>
 
     <div className="dash-main-grid">

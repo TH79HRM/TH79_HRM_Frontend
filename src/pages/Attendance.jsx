@@ -133,21 +133,20 @@ export default function Attendance() {
     {toast && <Toast key={toast.key} message={toast.message} tone={toast.tone} onClose={() => setToast(null)} />}
 
     <PageHeader
-      title="Chấm công thông minh đa phương thức"
-      subtitle="Quét khuôn mặt, quét bảng tên QR/Barcode, dấu vân tay, bảng công tháng và đồng bộ tiền lương."
+      title="Chấm công thông minh"
+      subtitle="Chấm công bằng khuôn mặt (Face ID), bảng công tháng và đồng bộ tiền lương."
       actions={<>
         {canManage && <Link className="btn ghost" to="/kiosk"><Maximize2 size={16} /> Mở Kiosk toàn màn hình</Link>}
         {canManage && <button className="btn primary" onClick={() => setManualModal(true)}><Plus size={16} /> Chấm công thủ công</button>}
       </>}
     />
 
-    <div className="stats-grid six">
+    <div className="stats-grid five">
       <StatCard icon={Users} label="Nhân sự" value={s.total_employees || 0} detail="Đang hoạt động" />
       <StatCard icon={UserCheck} label="Đã check-in" value={s.checked_in || 0} detail={`Đúng giờ: ${s.on_time || 0}`} tone="green" />
       <StatCard icon={Clock3} label="Đi muộn" value={s.late || 0} detail="Hôm nay" tone="amber" />
       <StatCard icon={CheckCircle2} label="Đã tan ca" value={s.checked_out || 0} detail={`Nghỉ phép: ${s.on_leave || 0}`} tone="cyan" />
       <StatCard icon={ScanFace} label="Mẫu khuôn mặt" value={`${s.face_enrolled || 0}/${s.total_employees || 0}`} detail="Đã đăng ký Face ID" tone="violet" />
-      <StatCard icon={Fingerprint} label="Mẫu vân tay" value={`${s.fingerprint_enrolled || 0}/${s.total_employees || 0}`} detail="Đã đăng ký vân tay" tone="blue" />
     </div>
 
     <div className="attendance-tabs" role="tablist">
@@ -158,7 +157,7 @@ export default function Attendance() {
         <CalendarDays size={16} /> Bảng công tháng
       </button>
       <button type="button" className={tab === 'biometrics' ? 'active' : ''} onClick={() => setTab('biometrics')}>
-        <IdCard size={16} /> Khuôn mặt, Bảng tên & Vân tay
+        <IdCard size={16} /> Khuôn mặt (Face ID)
       </button>
       <button type="button" className={tab === 'shifts' ? 'active' : ''} onClick={() => setTab('shifts')}>
         <CalendarCheck2 size={16} /> Ca làm việc & Ngày lễ
@@ -175,8 +174,8 @@ export default function Attendance() {
       <section className="card attendance-scanner-card">
         <div className="card-head">
           <div>
-            <h3>Thiết bị chấm công trực tuyến</h3>
-            <p>Chọn phương thức Quét khuôn mặt, Bảng tên QR hoặc Dấu vân tay</p>
+            <h3>Thiết bị chấm công khuôn mặt</h3>
+            <p>Quét khuôn mặt tự động nhận diện &amp; chấm công</p>
           </div>
         </div>
         <div className="scanner-card-body">
@@ -361,8 +360,8 @@ export default function Attendance() {
     {tab === 'biometrics' && <section className="card">
       <div className="card-head bio-card-head">
         <div>
-          <h3>Hồ sơ sinh trắc học & Bảng tên nhân viên</h3>
-          <p>Đăng ký khuôn mặt bằng mô hình mới, cấp bảng tên QR và đăng ký dấu vân tay. Mẫu khuôn mặt cũ cần đăng ký lại.</p>
+          <h3>Hồ sơ khuôn mặt nhân viên (Face ID)</h3>
+          <p>Đăng ký khuôn mặt bằng mô hình mới để chấm công tự động. Mẫu khuôn mặt cũ cần đăng ký lại.</p>
         </div>
         <div className="search-box bio-search-box">
           <Search size={16} />
@@ -377,8 +376,6 @@ export default function Attendance() {
               <th>Nhân viên</th>
               <th>Chi nhánh / Chức vụ</th>
               <th>Khuôn mặt (Face ID)</th>
-              <th>Bảng tên / QR</th>
-              <th>Dấu vân tay</th>
               <th>Thao tác đăng ký</th>
             </tr>
           </thead>
@@ -397,16 +394,8 @@ export default function Attendance() {
                 <Badge value={b.face_enrolled ? `Đã đăng ký (${b.face_quality || 95}%)` : 'Chưa đăng ký'} tone={b.face_enrolled ? 'success' : 'neutral'} />
               </td>
               <td>
-                <span className="badge success">{b.badge_code}</span>
-              </td>
-              <td>
-                <Badge value={b.fingerprint_enrolled ? (b.fingerprint_label || 'Đã đăng ký') : 'Chưa đăng ký'} tone={b.fingerprint_enrolled ? 'success' : 'neutral'} />
-              </td>
-              <td>
                 <div className="row-actions">
                   {canManage && <button type="button" className="btn ghost small" onClick={() => setEnrollTarget({ emp: b, mode: 'face' })}><ScanFace size={14} /> Khuôn mặt</button>}
-                  <button type="button" className="btn ghost small" onClick={() => setEnrollTarget({ emp: b, mode: 'badge' })}><QrCode size={14} /> Bảng tên QR</button>
-                  {canManage && <button type="button" className="btn ghost small" onClick={() => setEnrollTarget({ emp: b, mode: 'fingerprint' })}><Fingerprint size={14} /> Vân tay</button>}
                 </div>
               </td>
             </tr>)}
