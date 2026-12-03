@@ -3148,20 +3148,20 @@ html[data-theme="dark"] .base-ui-shell .scanner-mode-tabs>button.active{
    LARGE CAMERA VIEWPORT & TIMESHEET SUMMARY + CALENDAR MODAL
    ===================================================================== */
 .camera-viewport{
-  min-height:430px !important;
-  height:clamp(420px,56vh,540px) !important;
+  min-height:460px !important;
+  height:clamp(460px,60vh,640px) !important;
 }
 .kiosk-shell .camera-viewport{
-  min-height:460px !important;
-  height:clamp(460px,62vh,600px) !important;
+  min-height:500px !important;
+  height:clamp(500px,66vh,660px) !important;
 }
 .camera-viewport.compact{
-  min-height:320px !important;
-  height:clamp(300px,42vh,380px) !important;
+  min-height:360px !important;
+  height:clamp(360px,46vh,460px) !important;
 }
 .face-ring{
-  width:250px !important;
-  height:295px !important;
+  width:clamp(220px,24vw,300px) !important;
+  height:clamp(270px,32vh,360px) !important;
 }
 .qr-box{
   width:250px !important;

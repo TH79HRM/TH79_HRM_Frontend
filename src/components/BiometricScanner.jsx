@@ -323,9 +323,10 @@ export default function BiometricScanner({
       <div className={`camera-viewport ${cameraOn ? 'live' : ''}`}>
         <video ref={videoRef} muted playsInline style={{ display: cameraOn ? 'block' : 'none' }} />
         {!cameraOn && <div className="camera-standby">
-          <ScanFace size={48} />
+          <ScanFace size={56} />
           <strong>Camera nhận diện khuôn mặt</strong>
           <p>{cameraError || 'Bật camera; hệ thống sẽ tự phát hiện và chụp khi khuôn mặt rõ, ở giữa khung hình và ổn định.'}</p>
+          <button type="button" className="btn primary" style={{ marginTop: 10 }} onClick={startCamera}><Camera size={16} /> Bật Camera</button>
         </div>}
         {cameraOn && <div className="face-guide-overlay">
           <div className="face-ring"><span className="scan-beam" /></div>
@@ -334,9 +335,7 @@ export default function BiometricScanner({
       </div>
 
       <div className="scanner-controls">
-        {!cameraOn
-          ? <button type="button" className="btn primary" onClick={startCamera}><Camera size={16} /> Bật Camera</button>
-          : <button type="button" className="btn ghost" onClick={stopCamera}><CameraOff size={16} /> Dừng quét</button>}
+        {cameraOn && <button type="button" className="btn ghost" onClick={stopCamera}><CameraOff size={16} /> Dừng quét</button>}
         <span className="face-scan-note">Ảnh xử lý tại trình duyệt; vector khuôn mặt được gửi lên máy chủ để đối chiếu. Không thể đảm bảo chính xác tuyệt đối 100%.</span>
       </div>
     </div>}

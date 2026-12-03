@@ -132,23 +132,23 @@ export default function Attendance() {
   return <div className="attendance-page">
     <style>{`
       .attendance-page .attendance-scanner-card .camera-viewport{
-        min-height:220px !important;
-        height:clamp(220px, 30vh, 330px) !important;
+        min-height:460px !important;
+        height:clamp(460px, 60vh, 640px) !important;
       }
       .attendance-page .attendance-scanner-card .camera-viewport.compact{
-        min-height:200px !important;
-        height:clamp(200px, 27vh, 290px) !important;
+        min-height:360px !important;
+        height:clamp(360px, 46vh, 460px) !important;
       }
       .attendance-page .attendance-scanner-card .face-ring{
-        width:175px !important;
-        height:215px !important;
+        width:clamp(220px, 24vw, 300px) !important;
+        height:clamp(270px, 32vh, 360px) !important;
       }
       .attendance-page .attendance-scanner-card .qr-box{
-        width:180px !important;
-        height:180px !important;
+        width:240px !important;
+        height:240px !important;
       }
       .attendance-page .attendance-terminal-grid{
-        grid-template-columns:minmax(0, 1.15fr) minmax(320px, 0.85fr);
+        grid-template-columns:minmax(0, 1.55fr) minmax(300px, 0.75fr);
         align-items:stretch;
       }
       .attendance-page .attendance-feed-card{
@@ -157,7 +157,24 @@ export default function Attendance() {
       }
       .attendance-page .attendance-feed-list{
         flex:1;
-        max-height:460px;
+        max-height:640px;
+      }
+      .attendance-page .camera-standby svg{
+        width:64px;
+        height:64px;
+      }
+      .attendance-page .camera-standby strong{
+        font-size:18px;
+      }
+      @media (max-width:680px){
+        .attendance-page .attendance-scanner-card .camera-viewport{
+          min-height:380px !important;
+          height:clamp(380px, 52vh, 480px) !important;
+        }
+        .attendance-page .attendance-scanner-card .face-ring{
+          width:210px !important;
+          height:260px !important;
+        }
       }
       .attendance-page .ts-card-actions{
         display:flex;
