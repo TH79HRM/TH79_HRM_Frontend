@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  CalendarCheck2, CalendarDays, Camera, Check, CheckCircle2, Clock3, Download,
+  CalendarCheck2, CalendarDays, Camera, Check, CheckCircle2, ClipboardList, Clock3, Download,
   Edit3, FileSpreadsheet, Fingerprint, IdCard, Maximize2, Plus, QrCode, RefreshCw, ScanFace,
   Search, ShieldCheck, Trash2, Upload, UserCheck, Users, X
 } from 'lucide-react';
@@ -28,14 +28,28 @@ export default function Attendance() {
   const [lookups, setLookups] = useState({ branches: [], departments: [] });
   const [toast, setToast] = useState(null);
 
-  // Timesheet state
+  // Timesheet state (persisted in localStorage)
   const now = new Date();
-  const [month, setMonth] = useState(now.getMonth() + 1);
-  const [year, setYear] = useState(now.getFullYear());
-  const [tsFilter, setTsFilter] = useState({ branch_id: '', department_id: '', q: '' });
+  const [savedTs] = useState(() => {
+    try { return JSON.parse(localStorage.getItem('th79_ts_filter_v1') || 'null'); } catch { return null; }
+  });
+  const [month, setMonth] = useState(() => Number(savedTs?.month) || now.getMonth() + 1);
+  const [year, setYear] = useState(() => Number(savedTs?.year) || now.getFullYear());
+  const [tsFilter, setTsFilter] = useState(() => savedTs?.tsFilter || { branch_id: '', department_id: '', q: '' });
   const [timesheet, setTimesheet] = useState(null);
-  const [tsView, setTsView] = useState('summary');
+  const [tsView, setTsView] = useState(() => savedTs?.tsView || 'summary');
   const [tsDetailRow, setTsDetailRow] = useState(null);
+
+  // Today Excel Log Drawer/Modal state
+  const [openTodayLog, setOpenTodayLog] = useState(false);
+  const [logQuery, setLogQuery] = useState('');
+  const [logStatus, setLogStatus] = useState('all');
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('th79_ts_filter_v1', JSON.stringify({ month, year, tsFilter, tsView }));
+    } catch {}
+  }, [month, year, tsFilter, tsView]);
 
   // Shifts & Holidays
   const [holidays, setHolidays] = useState([]);
@@ -128,6 +142,54 @@ export default function Attendance() {
   };
 
   const pendingAdjCount = adjustments.filter(a => a.status === 'pending').length;
+  const allTodayRecords = overview.recentRecords || [];
+  const filteredTodayRecords = allTodayRecords.filter(r => {
+    const q = logQuery.trim().toLowerCase();
+    const matchText = !q ||
+      String(r.employee?.full_name || '').toLowerCase().includes(q) ||
+      String(r.employee?.employee_code || '').toLowerCase().includes(q);
+    if (!matchText) return false;
+    if (logStatus === 'present') return r.status === 'present';
+    if (logStatus === 'late') return r.status === 'late' || r.status === 'late_and_early' || r.status === 'early_leave';
+    if (logStatus === 'missing_out') return Boolean(r.check_in_label && !r.check_out_label);
+    return true;
+  });
+
+  const exportTodayLogCsv = records => {
+    const headers = ['STT', 'Mã NV', 'Họ và tên', 'Phương thức', 'Độ khớp', 'Giờ vào', 'Giờ ra', 'Trạng thái'];
+    const esc = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const lines = [
+      headers.map(esc).join(','),
+      ...records.map((r, i) => [
+        i + 1,
+        r.employee?.employee_code || `#${r.employee_id}`,
+        r.employee?.full_name || `NV #${r.employee_id}`,
+        methodLabel(r.check_in_method),
+        r.check_in_confidence ? `${r.check_in_confidence}%` : '—',
+        r.check_in_label || '—',
+        r.check_out_label || 'Chưa chấm ra',
+        attendanceStatusLabel(r.status)
+      ].map(esc).join(','))
+    ];
+    const blob = new Blob([`\uFEFF${lines.join('\r\n')}`], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `TH79_NhatKyChamCong_${overview.date || 'today'}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleTabsKeyDown = e => {
+    if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+    const buttons = Array.from(e.currentTarget.querySelectorAll('[role="tab"]'));
+    const idx = buttons.indexOf(document.activeElement);
+    if (idx < 0) return;
+    e.preventDefault();
+    const nextIdx = e.key === 'ArrowRight' ? (idx + 1) % buttons.length : (idx - 1 + buttons.length) % buttons.length;
+    buttons[nextIdx]?.focus();
+    buttons[nextIdx]?.click();
+  };
 
   return <div className="attendance-page">
     <style>{`
@@ -155,12 +217,13 @@ export default function Attendance() {
         overflow-x:auto;
         border:1px solid var(--border);
         border-radius:10px;
-        margin:0 18px 18px;
+        margin:0;
         background:var(--surface);
+        max-height:56vh;
       }
       .attendance-page .excel-table{
         width:100%;
-        min-width:780px;
+        min-width:740px;
         border-collapse:collapse;
         font-size:13px;
         font-variant-numeric:tabular-nums;
@@ -173,10 +236,91 @@ export default function Attendance() {
         white-space:nowrap;
       }
       .attendance-page .excel-table thead th{
+        position:sticky;
+        top:0;
+        z-index:2;
         background:var(--surface2, #f1f5f9);
         color:var(--muted);
         font-size:12px;
         font-weight:700;
+      }
+      .attendance-page .ts-legend-bar{
+        display:flex;
+        flex-wrap:wrap;
+        gap:10px 16px;
+        padding:10px 18px;
+        border-bottom:1px solid var(--border);
+        background:var(--surface2, #f8fafc);
+        font-size:12px;
+        color:var(--muted);
+        align-items:center;
+      }
+      .attendance-page .ts-legend-bar span{
+        display:inline-flex;
+        align-items:center;
+        gap:6px;
+      }
+      .attendance-page .ts-legend-bar i{
+        display:inline-flex;
+        align-items:center;
+        justify-content:center;
+        min-width:24px;
+        height:20px;
+        padding:0 5px;
+        border-radius:5px;
+        font-style:normal;
+        font-size:11px;
+        font-weight:700;
+        border:1px solid var(--border);
+      }
+      .attendance-page .ts-missing-out{
+        outline:1.5px dashed #d97706 !important;
+        outline-offset:-2px;
+      }
+      .attendance-page .ts-mobile-cards{
+        display:none;
+        padding:12px;
+        gap:10px;
+        flex-direction:column;
+      }
+      .attendance-page .ts-mobile-card{
+        border:1px solid var(--border);
+        border-radius:12px;
+        padding:12px 14px;
+        background:var(--surface);
+        display:flex;
+        flex-direction:column;
+        gap:10px;
+      }
+      .attendance-page .ts-mobile-card-top{
+        display:flex;
+        justify-content:space-between;
+        align-items:flex-start;
+        gap:10px;
+      }
+      .attendance-page .ts-mobile-metrics{
+        display:grid;
+        grid-template-columns:repeat(2, minmax(0, 1fr));
+        gap:8px;
+        font-size:12.5px;
+      }
+      .attendance-page .ts-mobile-metrics > div{
+        background:var(--surface2, #f8fafc);
+        padding:7px 9px;
+        border-radius:8px;
+      }
+      .attendance-page .ts-mobile-metrics small{
+        display:block;
+        color:var(--muted);
+        font-size:11px;
+      }
+      @media (max-width:768px){
+        .attendance-page .ts-desktop-summary{
+          display:none;
+        }
+        .attendance-page .ts-mobile-cards{
+          display:flex;
+        }
       }
       .attendance-page .excel-table tbody tr:nth-child(even){
         background:rgba(148, 163, 184, 0.05);
@@ -227,6 +371,42 @@ export default function Attendance() {
           grid-template-columns:1fr;
         }
       }
+      @media (max-width:900px){
+        .attendance-page .attendance-tabs{
+          display:flex !important;
+          flex-wrap:wrap !important;
+          gap:6px !important;
+          padding:8px !important;
+          overflow-x:visible !important;
+          margin-bottom:12px;
+        }
+        .attendance-page .attendance-tabs > button{
+          flex:1 1 calc(50% - 6px) !important;
+          justify-content:center;
+          padding:8px 10px;
+          min-height:44px !important;
+          font-size:12.5px;
+          border:1px solid var(--border) !important;
+          border-radius:8px !important;
+          background:var(--surface2, #f8fafc);
+          white-space:normal !important;
+          text-align:center;
+          line-height:1.25;
+        }
+        .attendance-page .attendance-tabs > button.active{
+          background:var(--primary-soft, #eef5ff);
+          border-color:#1f74ec !important;
+          color:#1f74ec;
+        }
+        .attendance-page .card-head{
+          flex-wrap:wrap;
+          gap:10px;
+        }
+        .attendance-page .ts-card-actions{
+          width:100%;
+          justify-content:flex-start;
+        }
+      }
       @media (max-width:680px){
         .attendance-page .stats-grid.five{
           grid-template-columns:repeat(2, minmax(0, 1fr));
@@ -239,34 +419,6 @@ export default function Attendance() {
           padding:12px;
           min-height:76px;
         }
-        .attendance-page .attendance-tabs{
-          display:flex;
-          flex-wrap:wrap;
-          gap:6px;
-          padding:8px;
-          overflow-x:visible;
-          margin-bottom:12px;
-        }
-        .attendance-page .attendance-tabs > button{
-          flex:1 1 auto;
-          justify-content:center;
-          padding:7px 10px;
-          min-height:36px;
-          font-size:12px;
-          border:1px solid var(--border);
-          border-radius:8px;
-          background:var(--surface2, #f8fafc);
-          white-space:nowrap;
-        }
-        .attendance-page .attendance-tabs > button.active{
-          background:#eef5ff;
-          border-color:#1f74ec;
-          color:#1f74ec;
-        }
-        .attendance-page .ts-card-actions{
-          width:100%;
-          justify-content:flex-start;
-        }
       }
     `}</style>
     {toast && <Toast key={toast.key} message={toast.message} tone={toast.tone} onClose={() => setToast(null)} />}
@@ -275,6 +427,7 @@ export default function Attendance() {
       title="Chấm công thông minh"
       subtitle="Chấm công bằng khuôn mặt (Face ID), bảng công tháng và đồng bộ tiền lương."
       actions={<>
+        {canManage && <button type="button" className="btn ghost" onClick={() => setOpenTodayLog(true)} aria-haspopup="dialog"><ClipboardList size={16} /> Nhật ký hôm nay ({allTodayRecords.length})</button>}
         {canManage && <Link className="btn ghost" to="/kiosk"><Maximize2 size={16} /> Mở Kiosk toàn màn hình</Link>}
         {canManage && <button className="btn primary" onClick={() => setManualModal(true)}><Plus size={16} /> Chấm công thủ công</button>}
       </>}
@@ -288,23 +441,23 @@ export default function Attendance() {
       <StatCard icon={ScanFace} label="Mẫu khuôn mặt" value={`${s.face_enrolled || 0}/${s.total_employees || 0}`} detail="Đã đăng ký Face ID" tone="violet" />
     </div>
 
-    <div className="attendance-tabs" role="tablist">
-      {canManage && <button type="button" className={tab === 'terminal' ? 'active' : ''} onClick={() => setTab('terminal')}>
+    <div className="attendance-tabs" role="tablist" aria-label="Chức năng chấm công" onKeyDown={handleTabsKeyDown}>
+      {canManage && <button type="button" role="tab" aria-selected={tab === 'terminal'} className={tab === 'terminal' ? 'active' : ''} onClick={() => setTab('terminal')}>
         <ScanFace size={16} /> Máy chấm công
       </button>}
-      <button type="button" className={tab === 'timesheet' ? 'active' : ''} onClick={() => setTab('timesheet')}>
+      <button type="button" role="tab" aria-selected={tab === 'timesheet'} className={tab === 'timesheet' ? 'active' : ''} onClick={() => setTab('timesheet')}>
         <CalendarDays size={16} /> Bảng công tháng
       </button>
-      <button type="button" className={tab === 'biometrics' ? 'active' : ''} onClick={() => setTab('biometrics')}>
+      <button type="button" role="tab" aria-selected={tab === 'biometrics'} className={tab === 'biometrics' ? 'active' : ''} onClick={() => setTab('biometrics')}>
         <IdCard size={16} /> Khuôn mặt (Face ID)
       </button>
-      <button type="button" className={tab === 'shifts' ? 'active' : ''} onClick={() => setTab('shifts')}>
+      <button type="button" role="tab" aria-selected={tab === 'shifts'} className={tab === 'shifts' ? 'active' : ''} onClick={() => setTab('shifts')}>
         <CalendarCheck2 size={16} /> Ca làm việc & Ngày lễ
       </button>
-      <button type="button" className={tab === 'adjustments' ? 'active' : ''} onClick={() => setTab('adjustments')}>
+      <button type="button" role="tab" aria-selected={tab === 'adjustments'} className={tab === 'adjustments' ? 'active' : ''} onClick={() => setTab('adjustments')}>
         <Edit3 size={16} /> Giải trình công {pendingAdjCount > 0 && <em className="tab-pill">{pendingAdjCount}</em>}
       </button>
-      {canManage && <button type="button" className={tab === 'device-import' ? 'active' : ''} onClick={() => setTab('device-import')}>
+      {canManage && <button type="button" role="tab" aria-selected={tab === 'device-import'} className={tab === 'device-import' ? 'active' : ''} onClick={() => setTab('device-import')}>
         <FileSpreadsheet size={16} /> Nhập file máy chấm công
       </button>}
     </div>
@@ -324,49 +477,6 @@ export default function Attendance() {
             onSuccess={() => loadCore()}
           />
         </div>
-      </section>
-
-      <section className="card attendance-feed-card">
-        <div className="card-head">
-          <div>
-            <h3>Nhật ký chấm công hôm nay</h3>
-            <p>{overview.date} · {(overview.recentRecords || []).length} lượt ghi nhận</p>
-          </div>
-          <button type="button" className="icon-button" onClick={loadCore} title="Làm mới"><RefreshCw size={16} /></button>
-        </div>
-        {(overview.recentRecords || []).length ? <div className="excel-sheet-wrap">
-          <table className="excel-table">
-            <thead>
-              <tr>
-                <th className="col-idx">STT</th>
-                <th>Mã NV</th>
-                <th>Họ và tên</th>
-                <th>Phương thức</th>
-                <th className="col-num">Độ khớp</th>
-                <th className="col-num">Giờ vào</th>
-                <th className="col-num">Giờ ra</th>
-                <th>Trạng thái</th>
-              </tr>
-            </thead>
-            <tbody>
-              {(overview.recentRecords || []).map((r, idx) => <tr key={r.id}>
-                <td className="col-idx">{idx + 1}</td>
-                <td>{r.employee?.employee_code || `#${r.employee_id}`}</td>
-                <td><strong>{r.employee?.full_name || `NV #${r.employee_id}`}</strong></td>
-                <td>{methodLabel(r.check_in_method)}</td>
-                <td className="col-num">{r.check_in_confidence ? `${r.check_in_confidence}%` : '—'}</td>
-                <td className="col-num">{r.check_in_label || '—'}</td>
-                <td className="col-num">{r.check_out_label || '—'}</td>
-                <td>
-                  <Badge
-                    value={attendanceStatusLabel(r.status)}
-                    tone={r.status === 'present' ? 'success' : r.status === 'late' || r.status === 'late_and_early' ? 'warning' : 'neutral'}
-                  />
-                </td>
-              </tr>)}
-            </tbody>
-          </table>
-        </div> : <Empty title="Chưa có lượt chấm công hôm nay" detail="Hãy thử quét khuôn mặt, bảng tên QR hoặc vân tay ở phía trên." />}
       </section>
     </div>}
 
@@ -412,7 +522,38 @@ export default function Attendance() {
         </select>
       </div>
 
-      {!timesheet ? <Loading /> : tsView === 'summary' ? <div className="table-wrap">
+      <div className="ts-legend-bar" aria-label="Chú thích ký hiệu bảng công">
+        <span><i className="ts-ok">1</i> Đủ công</span>
+        <span><i className="ts-late">M</i> Muộn / về sớm</span>
+        <span><i className="ts-ok">0.5</i> Nửa công (T7)</span>
+        <span><i className="ts-leave">P</i> Phép</span>
+        <span><i className="ts-unpaid">KP</i> Không lương</span>
+        <span><i className="ts-hol">L</i> Lễ</span>
+        <span><i className="ts-wk">CN</i> Chủ nhật</span>
+        <span><i className="ts-missing-out">!</i> Thiếu giờ ra</span>
+      </div>
+
+      {timesheet && tsView === 'summary' && <div className="ts-mobile-cards">
+        {timesheet.items.map(row => <div className="ts-mobile-card" key={`m-${row.employee_id}`}>
+          <div className="ts-mobile-card-top">
+            <span className="person-cell">
+              <span className="mini-avatar">{initials(row.full_name)}</span>
+              <span><strong>{row.full_name}</strong><small>{row.employee_code}</small></span>
+            </span>
+            <strong>{row.payable_work_days}/{timesheet.standardWorkDays || 26}</strong>
+          </div>
+          <div className="ts-mobile-metrics">
+            <div><small>Công làm</small><strong>{row.present_days}</strong></div>
+            <div><small>Phép / Lễ</small><strong>{row.paid_leave_days} / {row.holiday_days}</strong></div>
+            <div><small>Đi muộn</small><strong>{row.late_count} lần</strong></div>
+            <div><small>OT</small><strong>{row.overtime_hours}h</strong></div>
+          </div>
+          <button type="button" className="btn ghost" onClick={() => setTsDetailRow(row)}><CalendarDays size={14} /> Xem lịch công</button>
+        </div>)}
+        {!timesheet.items.length && <Empty title="Không có dữ liệu bảng công" />}
+      </div>}
+
+      {!timesheet ? <Loading /> : tsView === 'summary' ? <div className="table-wrap ts-desktop-summary">
         <table className="ts-summary-table">
           <thead>
             <tr>
@@ -493,7 +634,8 @@ export default function Attendance() {
                   : c.type === 'unpaid_leave' ? 'KP'
                   : c.unit ? c.unit : '·';
                 const title = c.check_in ? `Vào ${c.check_in} - Ra ${c.check_out || '?'}` : (c.label || '');
-                return <td key={d} className={`day-cell ${cls}`} title={title}>{label}</td>;
+                const missingOut = Boolean(c.check_in && !c.check_out);
+                return <td key={d} className={`day-cell ${cls}${missingOut ? ' ts-missing-out' : ''}`} title={missingOut ? `${title} (thiếu giờ ra)` : title}>{label}</td>;
               })}
               <td className="center-cell">{row.present_days}</td>
               <td className="center-cell">{row.paid_leave_days}</td>
@@ -651,6 +793,56 @@ export default function Attendance() {
 
     <Modal open={manualModal} onClose={() => setManualModal(false)} title="Chấm công / Bổ sung công thủ công">
       <ManualRecordForm employees={biometrics} shifts={overview.shifts || []} done={async () => { setManualModal(false); notify('Đã cập nhật dữ liệu chấm công.'); await loadCore(); }} />
+    </Modal>
+
+    <Modal open={openTodayLog} onClose={() => setOpenTodayLog(false)} title={`Nhật ký chấm công hôm nay — ${fmtDate(overview.date)}`} wide>
+      <div className="timesheet-filters" style={{ marginBottom: 12 }}>
+        <div className="search-box">
+          <Search size={16} />
+          <input value={logQuery} onChange={e => setLogQuery(e.target.value)} placeholder="Tìm tên hoặc mã nhân viên..." aria-label="Tìm trong nhật ký" />
+        </div>
+        <select value={logStatus} onChange={e => setLogStatus(e.target.value)} aria-label="Lọc trạng thái">
+          <option value="all">Tất cả ({allTodayRecords.length})</option>
+          <option value="present">Đúng giờ</option>
+          <option value="late">Muộn / về sớm</option>
+          <option value="missing_out">Chưa chấm ra</option>
+        </select>
+        <button type="button" className="btn ghost" onClick={loadCore}><RefreshCw size={15} /> Làm mới</button>
+        <button type="button" className="btn primary" disabled={!filteredTodayRecords.length} onClick={() => exportTodayLogCsv(filteredTodayRecords)}><Download size={15} /> Xuất CSV</button>
+      </div>
+      {filteredTodayRecords.length ? <div className="excel-sheet-wrap">
+        <table className="excel-table">
+          <thead>
+            <tr>
+              <th className="col-idx">STT</th>
+              <th>Mã NV</th>
+              <th>Họ và tên</th>
+              <th>Phương thức</th>
+              <th className="col-num">Độ khớp</th>
+              <th className="col-num">Giờ vào</th>
+              <th className="col-num">Giờ ra</th>
+              <th>Trạng thái</th>
+            </tr>
+          </thead>
+          <tbody>
+            {filteredTodayRecords.map((r, idx) => <tr key={r.id}>
+              <td className="col-idx">{idx + 1}</td>
+              <td>{r.employee?.employee_code || `#${r.employee_id}`}</td>
+              <td><strong>{r.employee?.full_name || `NV #${r.employee_id}`}</strong></td>
+              <td>{methodLabel(r.check_in_method)}</td>
+              <td className="col-num">{r.check_in_confidence ? `${r.check_in_confidence}%` : '—'}</td>
+              <td className="col-num">{r.check_in_label || '—'}</td>
+              <td className={`col-num${r.check_in_label && !r.check_out_label ? ' ts-missing-out' : ''}`}>{r.check_out_label || 'Chưa ra'}</td>
+              <td>
+                <Badge
+                  value={attendanceStatusLabel(r.status)}
+                  tone={r.status === 'present' ? 'success' : r.status === 'late' || r.status === 'late_and_early' ? 'warning' : 'neutral'}
+                />
+              </td>
+            </tr>)}
+          </tbody>
+        </table>
+      </div> : <Empty title={allTodayRecords.length ? 'Không có lượt khớp bộ lọc' : 'Chưa có lượt chấm công hôm nay'} detail="Quét khuôn mặt ở tab Máy chấm công để ghi nhận." />}
     </Modal>
 
     <Modal open={Boolean(tsDetailRow)} onClose={() => setTsDetailRow(null)} title={`Lịch chấm công tháng ${String(month).padStart(2, '0')}/${year} — ${tsDetailRow?.full_name || ''}`} wide>

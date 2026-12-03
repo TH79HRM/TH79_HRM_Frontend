@@ -1,4 +1,4 @@
-export default function TimesheetCalendar({ row, month, year, daysInMonth, standardWorkDays = 26 }) {
+export default function TimesheetCalendar({ row, month, year, daysInMonth, standardWorkDays = 26, onSelectDay }) {
   if (!row) return null;
   const firstWeekday = (new Date(year, month - 1, 1).getDay() + 6) % 7; // 0 = Mon
   const cells = [];
@@ -24,6 +24,7 @@ export default function TimesheetCalendar({ row, month, year, daysInMonth, stand
       {cells.map((d, idx) => {
         if (!d) return <div key={`empty-${idx}`} className="ts-cal-day empty" />;
         const c = row.days?.[d] || {};
+        const missingOut = Boolean(c.check_in && !c.check_out);
         const cls = c.type === 'weekend' ? 'ts-wk'
           : c.type === 'holiday' ? 'ts-hol'
           : c.type === 'paid_leave' ? 'ts-leave'
@@ -35,9 +36,23 @@ export default function TimesheetCalendar({ row, month, year, daysInMonth, stand
           : c.type === 'holiday' ? 'Nghỉ lễ'
           : c.type === 'paid_leave' ? (c.label || 'Nghỉ có phép')
           : c.type === 'unpaid_leave' ? (c.label || 'Nghỉ không phép (không lương)')
-          : c.check_in ? `${c.check_in} - ${c.check_out || '?'}`
+          : c.check_in ? `${c.check_in} - ${c.check_out || 'Chưa ra'}`
           : (c.label || 'Chưa có công');
-        return <div key={d} className={`ts-cal-day ${cls}`}>
+        const interactive = typeof onSelectDay === 'function' && c.type !== 'weekend';
+        return <div
+          key={d}
+          className={`ts-cal-day ${cls} ${missingOut ? 'ts-missing-out' : ''} ${interactive ? 'is-clickable' : ''}`}
+          role={interactive ? 'button' : undefined}
+          tabIndex={interactive ? 0 : undefined}
+          title={interactive ? `${statusText} — Bấm để gửi giải trình công` : statusText}
+          onClick={interactive ? () => onSelectDay(d, c) : undefined}
+          onKeyDown={interactive ? e => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              onSelectDay(d, c);
+            }
+          } : undefined}
+        >
           <div className="ts-cal-num">{d}{c.unit ? <em>{c.unit} công</em> : c.type === 'unpaid_leave' ? <em>0 công</em> : null}</div>
           <small>{statusText}</small>
         </div>;
@@ -51,6 +66,7 @@ export default function TimesheetCalendar({ row, month, year, daysInMonth, stand
       <span><i className="ts-unpaid" /> Nghỉ không phép (lương)</span>
       <span><i className="ts-hol" /> Nghỉ lễ</span>
       <span><i className="ts-wk" /> Cuối tuần</span>
+      <span><i className="ts-missing-out" /> Thiếu giờ ra</span>
     </div>
   </div>;
 }

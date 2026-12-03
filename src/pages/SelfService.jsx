@@ -36,6 +36,7 @@ export default function SelfService() {
   const [openBadge, setOpenBadge] = useState(false);
   const [openLeave, setOpenLeave] = useState(false);
   const [openAdj, setOpenAdj] = useState(false);
+  const [adjPrefill, setAdjPrefill] = useState(null);
   const [selectedPayslip, setSelectedPayslip] = useState(null);
   const [toast, setToast] = useState(null);
 
@@ -280,11 +281,26 @@ export default function SelfService() {
           <select value={year} onChange={ev => setYear(Number(ev.target.value))}>
             {[year - 1, year, year + 1].map(y => <option key={y} value={y}>Năm {y}</option>)}
           </select>
-          <button type="button" className="btn ghost small" onClick={() => setOpenAdj(true)}><Edit3 size={14} /> Giải trình công</button>
+          <button type="button" className="btn ghost small" onClick={() => { setAdjPrefill(null); setOpenAdj(true); }}><Edit3 size={14} /> Giải trình công</button>
         </div>
       </div>
       {tsRow
-        ? <TimesheetCalendar row={tsRow} month={month} year={year} daysInMonth={att?.daysInMonth || 30} standardWorkDays={att?.standardWorkDays || 26} />
+        ? <TimesheetCalendar
+            row={tsRow}
+            month={month}
+            year={year}
+            daysInMonth={att?.daysInMonth || 30}
+            standardWorkDays={att?.standardWorkDays || 26}
+            onSelectDay={(dayNum, cell) => {
+              const iso = `${year}-${String(month).padStart(2, '0')}-${String(dayNum).padStart(2, '0')}`;
+              setAdjPrefill({
+                work_date: iso,
+                requested_check_in: cell?.check_in || '08:00',
+                requested_check_out: cell?.check_out || '17:30'
+              });
+              setOpenAdj(true);
+            }}
+          />
         : <Empty title="Chưa có dữ liệu lịch công tháng này" />}
     </section>}
 
@@ -380,8 +396,8 @@ export default function SelfService() {
       <SelfLeaveForm types={leaveTypes} done={async msg => { setOpenLeave(false); notify(msg); await load(); }} />
     </Modal>
 
-    <Modal open={openAdj} onClose={() => setOpenAdj(false)} title="Gửi giải trình chấm công">
-      <AdjustmentForm done={async msg => { setOpenAdj(false); notify(msg); await load(); }} />
+    <Modal open={openAdj} onClose={() => { setOpenAdj(false); setAdjPrefill(null); }} title="Gửi giải trình chấm công">
+      <AdjustmentForm key={adjPrefill?.work_date || 'default'} initial={adjPrefill} done={async msg => { setOpenAdj(false); setAdjPrefill(null); notify(msg); await load(); }} />
     </Modal>
 
     <Modal open={openProfileReq} onClose={() => setOpenProfileReq(false)} title="Yêu cầu cập nhật thông tin">
@@ -464,9 +480,14 @@ function SelfLeaveForm({ types, done }) {
   </form>;
 }
 
-function AdjustmentForm({ done }) {
+function AdjustmentForm({ initial, done }) {
   const today = new Date().toISOString().slice(0, 10);
-  const [f, setF] = useState({ work_date: today, requested_check_in: '08:00', requested_check_out: '17:30', reason: '' });
+  const [f, setF] = useState({
+    work_date: initial?.work_date || today,
+    requested_check_in: initial?.requested_check_in || '08:00',
+    requested_check_out: initial?.requested_check_out || '17:30',
+    reason: ''
+  });
   const [error,setError]=useState(''),[busy,setBusy]=useState(false);
   const submit = async e => {
     e.preventDefault();

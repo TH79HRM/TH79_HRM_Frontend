@@ -4,7 +4,7 @@ import {Plus,Search,Upload,Download,FileSpreadsheet,Eye,Pencil,FolderOpen,Trash2
 import {api,qs} from '../lib/api';
 import {Loading,PageHeader,Badge,Empty,Modal,Toast} from '../components/ui';
 import {useAuth} from '../hooks/useAuth';
-import {entityId,entityKey,employeeRouteId,fmtDate,initials} from '../lib/format';
+import {entityId,entityKey,employeeRouteId} from '../lib/format';
 
 export default function Employees(){
   const {has,user}=useAuth();

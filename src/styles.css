@@ -5110,3 +5110,21 @@ select:not([multiple])::picker-icon {
     min-height: 44px;
   }
 }
+
+
+/* ===================== ATTENDANCE STAGE 7 ===================== */
+.ts-cal-day.is-clickable{cursor:pointer;transition:transform .12s,box-shadow .12s}
+.ts-cal-day.is-clickable:hover,.ts-cal-day.is-clickable:focus-visible{transform:translateY(-1px);box-shadow:0 0 0 2px #2468e5;outline:none}
+.ts-cal-day.ts-missing-out,.ts-cal-legend i.ts-missing-out,.ts-legend-bar i.ts-missing-out{outline:1.5px dashed #d97706;outline-offset:-2px;background:#fffbeb;color:#92400e}
+.ts-legend-bar i.ts-ok{background:#ecfdf5;color:#065f46;border-color:#a7f3d0}
+.ts-legend-bar i.ts-late{background:#fffbeb;color:#92400e;border-color:#fde68a}
+.ts-legend-bar i.ts-leave{background:#eff6ff;color:#1e40af;border-color:#bfdbfe}
+.ts-legend-bar i.ts-unpaid{background:#fef2f2;color:#991b1b;border-color:#fecaca}
+.ts-legend-bar i.ts-hol{background:#f5f3ff;color:#5b21b6;border-color:#ddd6fe}
+.ts-legend-bar i.ts-wk{background:var(--surface2);color:var(--muted)}
+:root[data-theme="dark"] .ts-cal-day.ts-ok,:root[data-theme="dark"] .ts-legend-bar i.ts-ok{background:#064e3b;color:#a7f3d0;border-color:#065f46}
+:root[data-theme="dark"] .ts-cal-day.ts-late,:root[data-theme="dark"] .ts-legend-bar i.ts-late,:root[data-theme="dark"] .ts-missing-out{background:#451a03;color:#fde68a;border-color:#78350f}
+:root[data-theme="dark"] .ts-cal-day.ts-leave,:root[data-theme="dark"] .ts-legend-bar i.ts-leave{background:#172554;color:#bfdbfe;border-color:#1e3a8a}
+:root[data-theme="dark"] .ts-cal-day.ts-unpaid,:root[data-theme="dark"] .ts-legend-bar i.ts-unpaid,:root[data-theme="dark"] .timesheet-table .ts-unpaid{background:#450a0a;color:#fecaca;border-color:#7f1d1d}
+:root[data-theme="dark"] .ts-cal-day.ts-hol,:root[data-theme="dark"] .ts-legend-bar i.ts-hol{background:#2e1065;color:#ddd6fe;border-color:#4c1d95}
+.timesheet-table .sticky-right{position:sticky;right:0;z-index:2;background:var(--surface)}
