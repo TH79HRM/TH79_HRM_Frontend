@@ -33,6 +33,7 @@ export default function BiometricScanner({
   const [result, setResult] = useState(null);
   const [error, setError] = useState('');
   const [faceScanStatus, setFaceScanStatus] = useState('Bật camera để bắt đầu quét.');
+  const [faceFrame, setFaceFrame] = useState({ scale: 1, tx: 0, ty: 0 });
 
   const videoRef = useRef(null);
   const streamRef = useRef(null);
@@ -41,6 +42,7 @@ export default function BiometricScanner({
   const faceScanInFlightRef = useRef(false);
   const previousFaceRef = useRef(null);
   const stableFaceFramesRef = useRef(0);
+  const noFaceStreakRef = useRef(0);
 
   useEffect(() => {
     isWebAuthnAvailable().then(setWebAuthnReady);
@@ -64,6 +66,7 @@ export default function BiometricScanner({
     }
     if (videoRef.current) videoRef.current.srcObject = null;
     setCameraOn(false);
+    setFaceFrame({ scale: 1, tx: 0, ty: 0 });
   };
 
   const startCamera = async () => {
@@ -72,6 +75,8 @@ export default function BiometricScanner({
     faceScanLockRef.current = false;
     previousFaceRef.current = null;
     stableFaceFramesRef.current = 0;
+    noFaceStreakRef.current = 0;
+    setFaceFrame({ scale: 1, tx: 0, ty: 0 });
     try {
       if (!navigator.mediaDevices?.getUserMedia) {
         throw new Error('Trình duyệt không hỗ trợ truy cập Camera trực tiếp.');
@@ -156,6 +161,12 @@ export default function BiometricScanner({
         if (detection.status !== 'ready') {
           stableFaceFramesRef.current = 0;
           previousFaceRef.current = null;
+          if (detection.status === 'no-face') {
+            noFaceStreakRef.current += 1;
+            if (noFaceStreakRef.current >= 2) setFaceFrame({ scale: 1, tx: 0, ty: 0 });
+          } else {
+            noFaceStreakRef.current = 0;
+          }
           const prompts = {
             'no-face': 'Đưa khuôn mặt vào chính giữa khung hình.',
             'multiple-faces': 'Chỉ để một khuôn mặt trong khung hình.',
@@ -165,15 +176,22 @@ export default function BiometricScanner({
           return;
         }
 
+        noFaceStreakRef.current = 0;
         const [x, y, width, height] = detection.faceBox;
         const [frameWidth, frameHeight] = detection.frameSize;
         const centerX = (x + width / 2) / frameWidth;
         const centerY = (y + height / 2) / frameHeight;
         const widthRatio = width / frameWidth;
-        const inGuide = Math.abs(centerX - 0.5) <= 0.22
-          && Math.abs(centerY - 0.48) <= 0.26
-          && widthRatio >= 0.14
-          && widthRatio <= 0.78;
+        const scale = Math.min(2.3, Math.max(1, 0.42 / Math.max(widthRatio, 0.12)));
+        const maxShift = (scale - 1) / (2 * scale);
+        const tx = Math.max(-maxShift, Math.min(maxShift, centerX - 0.5)) * 100;
+        const ty = Math.max(-maxShift, Math.min(maxShift, 0.5 - centerY)) * 100;
+        setFaceFrame({ scale, tx, ty });
+
+        const inGuide = Math.abs(centerX - 0.5) <= 0.25
+          && Math.abs(centerY - 0.48) <= 0.28
+          && widthRatio >= 0.10
+          && widthRatio <= 0.80;
 
         if (!inGuide) {
           stableFaceFramesRef.current = 0;
@@ -321,7 +339,15 @@ export default function BiometricScanner({
 
     {method === 'face' && <div className="scanner-stage">
       <div className={`camera-viewport ${cameraOn ? 'live' : ''}`}>
-        <video ref={videoRef} muted playsInline style={{ display: cameraOn ? 'block' : 'none' }} />
+        <video
+          ref={videoRef}
+          muted
+          playsInline
+          style={{
+            display: cameraOn ? 'block' : 'none',
+            transform: `scale(${faceFrame.scale.toFixed(3)}) translate(${faceFrame.tx.toFixed(2)}%, ${faceFrame.ty.toFixed(2)}%) scaleX(-1)`
+          }}
+        />
         {!cameraOn && <div className="camera-standby">
           <ScanFace size={56} />
           <strong>Camera nhận diện khuôn mặt</strong>

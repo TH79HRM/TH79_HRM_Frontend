@@ -3167,6 +3167,11 @@ html[data-theme="dark"] .base-ui-shell .scanner-mode-tabs>button.active{
   max-height:none !important;
   object-fit:cover !important;
   transform:scaleX(-1);
+  transform-origin:center center;
+  transition:transform 320ms cubic-bezier(.22,1,.36,1);
+}
+.camera-viewport.compact video{
+  transform:none;
 }
 .face-ring{
   width:clamp(270px,30vw,390px) !important;
