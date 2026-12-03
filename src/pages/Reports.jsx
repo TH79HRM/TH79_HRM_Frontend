@@ -2,6 +2,7 @@ import {useEffect,useState} from 'react';
 import {Download,ArrowUpRight} from 'lucide-react';
 import {api,apiUrl} from '../lib/api';
 import {Loading,PageHeader,Empty} from '../components/ui';
+import {employeeRouteId} from '../lib/format';
 import {useNavigate} from 'react-router-dom';
 export default function Reports(){
   const [d,setD]=useState(null),[error,setError]=useState(''),nav=useNavigate();
@@ -51,7 +52,7 @@ export default function Reports(){
     <section className="card missing-report-card" style={{minWidth:0,maxWidth:'100%'}}>
       <div className="card-head" style={{flexWrap:'wrap',gap:10}}><div><h3>Nhân sự còn thiếu hồ sơ</h3><p>Ưu tiên bổ sung checklist giấy tờ bắt buộc</p></div><button className="link-btn" onClick={()=>nav('/employees?doc=missing')}>Xem toàn bộ</button></div>
       <div className="table-wrap" style={{width:'100%',maxWidth:'100%',overflowX:'auto',WebkitOverflowScrolling:'touch'}}>
-        <table style={{minWidth:540}}><thead><tr><th>Nhân viên</th><th>Mã nhân viên</th><th>Thiếu</th><th>Tổng hồ sơ</th><th></th></tr></thead><tbody>{(d.missing||[]).slice(0,12).map(x=><tr key={x.id}><td><strong>{x.full_name}</strong></td><td>{x.employee_code}</td><td><span className="missing-pill">{x.missing_count} hồ sơ</span></td><td>{x.total_required}</td><td><button className="icon-button small" aria-label={`Xem hồ sơ ${x.full_name}`} onClick={()=>nav(`/employees/${x.id}`)}><ArrowUpRight size={15}/></button></td></tr>)}</tbody></table>
+        <table style={{minWidth:540}}><thead><tr><th>Nhân viên</th><th>Mã nhân viên</th><th>Thiếu</th><th>Tổng hồ sơ</th><th></th></tr></thead><tbody>{(d.missing||[]).slice(0,12).map(x=>{const routeId=employeeRouteId(x)||x.id;return <tr key={x.id||routeId}><td><strong>{x.full_name}</strong></td><td>{x.employee_code}</td><td><span className="missing-pill">{x.missing_count} hồ sơ</span></td><td>{x.total_required}</td><td><button className="icon-button small" aria-label={`Xem hồ sơ ${x.full_name}`} onClick={()=>routeId&&nav(`/employees/${encodeURIComponent(routeId)}`)}><ArrowUpRight size={15}/></button></td></tr>})}</tbody></table>
         {!d.missing?.length&&<Empty title="Hồ sơ đã đầy đủ"/>}
       </div>
     </section>

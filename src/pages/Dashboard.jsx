@@ -8,6 +8,7 @@ import {
 import {api} from '../lib/api';
 import {Loading,PageHeader,StatCard,Badge,Empty} from '../components/ui';
 import {useAuth} from '../hooks/useAuth';
+import {employeeRouteId,initials} from '../lib/format';
 import {BarChart,Bar,XAxis,YAxis,Tooltip,ResponsiveContainer,CartesianGrid} from 'recharts';
 
 function greeting(){
@@ -213,8 +214,8 @@ export default function Dashboard(){
           </thead>
           <tbody>
             {(d.recentEmployees||[]).map((e,i)=>{
-              const empId=e.id||e._id||e.employee_code;
-              const ini=String(e.full_name||'?').split(/\s+/).slice(-2).map(x=>x[0]).join('').toUpperCase();
+              const empId=employeeRouteId(e)||e.employee_code;
+              const ini=initials(e.full_name);
               return <tr key={empId||i}>
                 <td>
                   <button type="button" className="person-cell person-link" onClick={()=>nav(`/employees/${encodeURIComponent(empId)}`)}>

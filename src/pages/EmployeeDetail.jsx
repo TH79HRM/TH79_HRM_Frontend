@@ -8,7 +8,7 @@ import {
 } from 'lucide-react';
 import {api,apiUrl} from '../lib/api';
 import {Badge,Empty,Loading} from '../components/ui';
-import {entityId,entityKey,fmtDate,initials,money} from '../lib/format';
+import {entityId,entityKey,employeeRouteId,fmtDate,initials,money} from '../lib/format';
 import {useAuth} from '../hooks/useAuth';
 
 const DOC_PRESENT=['received','uploaded'];
@@ -62,6 +62,7 @@ export default function EmployeeDetail(){
 
   const e=data.employee||{};
   const employeeId=entityId(e);
+  const routeId=employeeRouteId(e)||employeeId;
   const docTypes=look.documentTypes||[];
   const requiredTypes=docTypes.filter(x=>Number(x.is_required)===1);
   const docs=data.documents||[];
@@ -105,7 +106,7 @@ export default function EmployeeDetail(){
         </div>
       </div>
       <div className="emp-sheet-actions">
-        {has('employee.update')&&employeeId&&<Link className="btn primary small" to={`/employees/${encodeURIComponent(employeeId)}/edit`}><Edit3 size={15}/> Chỉnh sửa</Link>}
+        {has('employee.update')&&routeId&&<Link className="btn primary small" to={`/employees/${encodeURIComponent(routeId)}/edit`}><Edit3 size={15}/> Chỉnh sửa</Link>}
       </div>
     </div>
 

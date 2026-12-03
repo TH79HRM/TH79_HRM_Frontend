@@ -67,7 +67,20 @@ export default function SelfService() {
   useEffect(() => { load(month, year); }, [month, year]);
 
   if (!d) return <Loading />;
-  if (d.error) return <section className="card"><Empty title="Chưa liên kết hồ sơ nhân viên" detail={d.error} /></section>;
+  if (d.error) return <>
+    <PageHeader
+      eyebrow="EMPLOYEE SELF-SERVICE"
+      title="Hồ sơ cá nhân"
+      subtitle="Quản lý thông tin tài khoản và hồ sơ nhân viên được liên kết."
+      actions={<Link className="btn ghost" to="/change-password"><KeyRound size={17} /> Đổi mật khẩu</Link>}
+    />
+    <section className="card" style={{ padding: 24 }}>
+      <Empty title="Chưa liên kết hồ sơ nhân viên" detail={d.error} />
+      <div style={{ display: 'flex', justifyContent: 'center', marginTop: 14 }}>
+        <Link className="btn primary" to="/system?tab=users">Liên kết tài khoản nhân viên</Link>
+      </div>
+    </section>
+  </>;
 
   const e = d.employee;
   const todayRec = att?.todayRecord;

@@ -2,7 +2,7 @@ import {useState} from 'react';
 import {Bot,Sparkles,Send,X,UserRound,TriangleAlert} from 'lucide-react';
 import {api} from '../lib/api';
 import {useNavigate} from 'react-router-dom';
-import {entityId,entityKey,statusLabel} from '../lib/format';
+import {entityKey,employeeRouteId,statusLabel} from '../lib/format';
 import {useAuth} from '../hooks/useAuth';
 
 const suggestions=['Hôm nay cần làm gì?','Tổng quan nhân sự','Nhân viên sắp hết thử việc','Bất thường dữ liệu'];
@@ -47,7 +47,7 @@ export default function Copilot(){
 
 function Result({result,go}){
   if(result.type==='employees')return <div className="assistant-results">{(result.data||[]).map((e,i)=>{
-    const id=entityId(e);
+    const id=employeeRouteId(e);
     return <button key={entityKey(e,`assistant-employee-${i}`)} disabled={!id} onClick={()=>id&&go(`/employees/${encodeURIComponent(id)}`)}>
       <UserRound size={18}/><span><strong>{e.full_name}</strong><small>{e.employee_code} · {e.position_name||'—'} · {e.branch_name||'—'}</small><small>{e.phone||'Chưa có SĐT'} · {statusLabel(e.employment_status)}</small><small>{e.department_name||'Chưa có phòng ban'} · Ngày vào: {e.join_date?new Date(e.join_date).toLocaleDateString('vi-VN'):'—'}</small>{e.email&&<small>{e.email}</small>}</span>
     </button>;

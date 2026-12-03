@@ -1,6 +1,6 @@
-export const fmtDate=v=>v?new Intl.DateTimeFormat('vi-VN').format(new Date(v)):'—';
+export const fmtDate=v=>v?new Intl.DateTimeFormat('vi-VN',{day:'2-digit',month:'2-digit',year:'numeric'}).format(new Date(v)):'—';
 export const money=v=>new Intl.NumberFormat('vi-VN',{style:'currency',currency:'VND',maximumFractionDigits:0}).format(Number(v||0));
-export const initials=name=>String(name||'?').trim().split(/\s+/).slice(-2).map(x=>x[0]).join('').toUpperCase();
+export const initials=name=>String(name||'?').trim().split(/\s+/).slice(-2).map(x=>Array.from(x)[0]||'').join('').toUpperCase();
 const STATUS_LABELS={
   active:'Chính thức',
   probation:'Thử việc',
@@ -53,5 +53,12 @@ export const entityId=(row)=>{
   if(value===null||value===undefined||value===''||value==='undefined'||value==='null')return null;
   if(typeof value==='object'&&value?.$oid)return String(value.$oid);
   return String(value);
+};
+
+export const employeeRouteId=(row)=>{
+  const oid=row?._id;
+  const oidStr=typeof oid==='object'&&oid?.$oid?String(oid.$oid):oid!==null&&oid!==undefined?String(oid):'';
+  if(/^[a-f0-9]{24}$/i.test(oidStr))return oidStr;
+  return entityId(row);
 };
 export const entityKey=(row,fallback='row')=>entityId(row) ?? row?.employee_code ?? row?.branch_code ?? row?.department_code ?? row?.position_code ?? row?.document_code ?? row?.role_code ?? row?.permission_code ?? `${fallback}-${JSON.stringify(row||{})}`;

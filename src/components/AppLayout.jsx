@@ -61,6 +61,10 @@ export default function AppLayout(){
   };
 
   useEffect(()=>{
+    const mq=window.matchMedia('(min-width: 981px)');
+    const syncDesktop=e=>{if(e.matches)setMobileNavOpen(false)};
+    if(mq.matches)setMobileNavOpen(false);
+    mq.addEventListener?.('change',syncDesktop);
     const onKey=e=>{
       if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){
         e.preventDefault();
@@ -72,7 +76,10 @@ export default function AppLayout(){
       }
     };
     window.addEventListener('keydown',onKey);
-    return()=>window.removeEventListener('keydown',onKey);
+    return()=>{
+      window.removeEventListener('keydown',onKey);
+      mq.removeEventListener?.('change',syncDesktop);
+    };
   },[]);
 
   if(loading) return <Loading/>;

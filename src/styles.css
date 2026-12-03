@@ -500,7 +500,7 @@ th{font-size:11px;}td{font-size:13px;}td strong{font-size:13px;}.block,td small.
 
 /* System overview — 4 cards + 2-column activity exactly like PHP */
 .system-overview-cards{grid-template-columns:repeat(4,minmax(0,1fr));margin-bottom:14px}.system-overview-cards>button{min-height:108px;text-align:left}.system-overview-cards>button>span:nth-child(2){min-width:0}.system-overview-cards strong{font-size:12px}.system-overview-cards small{font-size:9.5px;line-height:1.5}
-.system-overview-grid{display:grid;grid-template-columns:minmax(330px,.7fr) minmax(0,1.8fr);gap:14px}.recent-accounts,.recent-activity{min-height:470px;overflow:hidden}.recent-accounts table{min-width:560px}.recent-activity-list{padding:6px 14px 16px}.recent-activity-list>div{display:grid;grid-template-columns:30px minmax(0,1fr);gap:8px;align-items:center;padding:9px 0;border-bottom:1px solid var(--border)}.recent-activity-list>div:last-child{border-bottom:0}.recent-activity-list>div>span:last-child{display:flex;flex-direction:column}.recent-activity-list strong{font-size:11px}.recent-activity-list small{font-size:9.5px;color:var(--muted)}.activity-mini-icon{width:28px;height:28px;border-radius:8px;background:var(--surface2);color:#6b83aa;display:grid;place-items:center}.activity-mini-icon svg{width:13px;height:13px}
+.system-overview-grid{display:grid;grid-template-columns:minmax(330px,.7fr) minmax(0,1.8fr);gap:14px}.recent-accounts,.recent-activity{min-height:470px;overflow:hidden}.recent-accounts table{min-width:0;width:100%}.recent-activity-list{padding:6px 14px 16px}.recent-activity-list>div{display:grid;grid-template-columns:30px minmax(0,1fr);gap:8px;align-items:center;padding:9px 0;border-bottom:1px solid var(--border)}.recent-activity-list>div:last-child{border-bottom:0}.recent-activity-list>div>span:last-child{display:flex;flex-direction:column}.recent-activity-list strong{font-size:11px}.recent-activity-list small{font-size:9.5px;color:var(--muted)}.activity-mini-icon{width:28px;height:28px;border-radius:8px;background:var(--surface2);color:#6b83aa;display:grid;place-items:center}.activity-mini-icon svg{width:13px;height:13px}
 
 /* Report ranking */
 .report-rank-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:14px}.rank-card{overflow:hidden}.rank-list{padding:4px 16px 14px}.rank-list>div{display:grid;grid-template-columns:24px minmax(0,1fr) auto;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid var(--border)}.rank-list>div:last-child{border-bottom:0}.rank-index{width:22px;height:22px;border-radius:6px;background:var(--surface2);display:grid;place-items:center;font-size:9px;color:var(--muted)}.rank-list strong{font-size:11px}.rank-list em{font-style:normal;font-size:9.5px;color:var(--muted)}.missing-report-card{overflow:hidden}.missing-pill{display:inline-flex;border-radius:999px;background:#fff0f1;color:#df5f6d;padding:5px 8px;font-size:9px;font-weight:700}
@@ -2635,9 +2635,13 @@ html[data-theme="dark"] .scanner-feedback.success{background:#12372a;border-colo
 @media(max-width:980px){
   .base-sidebar-wrap{
     transform:translateX(-100%);
+    z-index:60;
   }
   .base-sidebar-wrap.mobile-open{
     transform:translateX(0);
+  }
+  .sidebar-backdrop{
+    z-index:55;
   }
   .base-ui-shell .base-main-area{
     margin-left:0;
@@ -5055,5 +5059,54 @@ select:not([multiple])::picker-icon {
 @media (max-width: 520px) {
   .skeleton-kpis {
     grid-template-columns: 1fr;
+  }
+}
+
+/* =====================================================================
+   DARK MODE & MOBILE TOUCH TARGET FIXES (BUG-08 / BUG-09)
+   ===================================================================== */
+:root[data-theme="dark"] .stat-icon.cyan {
+  background: #0f3344;
+  color: #67e8f9;
+}
+:root[data-theme="dark"] .form-error,
+:root[data-theme="dark"] .alert.danger {
+  background: #3a1d24;
+  border-color: #7f1d1d;
+  color: #fecdd3;
+}
+:root[data-theme="dark"] .login-panel {
+  background: #0f172a;
+  color: #f1f5f9;
+}
+:root[data-theme="dark"] .login-card-head p,
+:root[data-theme="dark"] .login-note {
+  color: #94a3b8;
+}
+:root[data-theme="dark"] .login-card .field,
+:root[data-theme="dark"] .login-card .field > span {
+  color: #cbd5e1;
+}
+:root[data-theme="dark"] .login-card .input-icon input {
+  background: #162032;
+  border-color: #2b384d;
+  color: #f8fafc;
+}
+:root[data-theme="dark"] .login-card .input-icon > svg,
+:root[data-theme="dark"] .login-card .password-toggle {
+  color: #94a3b8;
+}
+:root[data-theme="dark"] .login-card .password-toggle:hover {
+  background: #1e293b;
+  color: #e2e8f0;
+}
+
+@media (max-width: 768px) {
+  .btn,
+  .base-ui-shell .attendance-tabs > button,
+  .ts-view-switch > button,
+  .base-mobile-menu-btn,
+  .mobile-menu {
+    min-height: 44px;
   }
 }

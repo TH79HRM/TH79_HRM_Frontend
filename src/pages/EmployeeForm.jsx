@@ -3,7 +3,7 @@ import {useNavigate,useParams} from 'react-router-dom';
 import {ArrowLeft,ChevronDown,ChevronRight,FileText,SquarePen,UploadCloud} from 'lucide-react';
 import {api} from '../lib/api';
 import {Loading,Toast} from '../components/ui';
-import {entityId,entityKey} from '../lib/format';
+import {entityId,entityKey,employeeRouteId} from '../lib/format';
 import {useAuth} from '../hooks/useAuth';
 import {isValidDate,isValidEmail,isValidNumber,isValidPhone} from '../lib/validation';
 
@@ -110,16 +110,19 @@ export default function EmployeeForm(){
     setBusy(true);setError('');
     try{
       let employeeId=id;
+      let routeId=id;
       if(edit){
-        await api(`/employees/${encodeURIComponent(id)}`,{method:'PUT',body:JSON.stringify(form)});
+        const r=await api(`/employees/${encodeURIComponent(id)}`,{method:'PUT',body:JSON.stringify(form)});
+        routeId=employeeRouteId(r)||id;
       }else{
         const r=await api('/employees',{method:'POST',body:JSON.stringify(form)});
         employeeId=entityId(r)||r?.id;
+        routeId=employeeRouteId(r)||employeeId;
         if(!employeeId)throw new Error('Đã tạo hồ sơ nhưng API không trả về mã định danh.');
       }
       if(has('document.upload'))await uploadDocuments(employeeId);
       notify(edit?'Đã cập nhật hồ sơ nhân viên.':'Đã tạo nhân viên mới.');
-      setTimeout(()=>nav(`/employees/${encodeURIComponent(employeeId)}`),350);
+      setTimeout(()=>nav(`/employees/${encodeURIComponent(routeId)}`),350);
     }catch(e){setError(e.message);notify(e.message||'Không thể lưu hồ sơ.','error')}finally{setBusy(false)}
   };
 
@@ -373,9 +376,12 @@ function moneyDigits(value){
   return String(value??'').replace(/\D/g,'').replace(/^0+(?=\d)/,'');
 }
 function formatGroupedMoney(value){
-  const digits=moneyDigits(value);
-  if(!digits||Number(digits)===0)return '';
-  return digits.replace(/\B(?=(\d{3})+(?!\d))/g,'.');
+  const raw=String(value??'').trim();
+  const neg=/^[−-]/.test(raw);
+  const digits=moneyDigits(raw);
+  if(!digits||Number(digits)===0)return neg?'-':'';
+  const grouped=digits.replace(/\B(?=(\d{3})+(?!\d))/g,'.');
+  return neg?`-${grouped}`:grouped;
 }
 function MoneyInput({value,onChange,placeholder='0'}){
   const inputRef=useRef(null);
@@ -386,7 +392,9 @@ function MoneyInput({value,onChange,placeholder='0'}){
   useEffect(()=>{
     if(Object.is(value,lastValue.current))return;
     lastValue.current=value;
-    setDisplay(focused&&Number(value)?moneyDigits(value):focused?'':formatGroupedMoney(value));
+    const raw=String(value??'').trim();
+    const neg=/^[−-]/.test(raw);
+    setDisplay(focused?(neg?`-${moneyDigits(raw)}`:(Number(value)?moneyDigits(value):'')):formatGroupedMoney(value));
   },[value,focused]);
   useLayoutEffect(()=>{
     if(caretDigits.current===null)return;
@@ -400,35 +408,41 @@ function MoneyInput({value,onChange,placeholder='0'}){
   const change=e=>{
     const el=e.target;
     const raw=el.value;
-    if(/[−-]/.test(raw))return;
+    const neg=/^[−-]/.test(raw.trim());
     const digits=moneyDigits(raw);
-    const next=digits&&Number(digits)?Number(digits):'';
+    const next=neg?(digits?`-${digits}`:'-'):(digits&&Number(digits)?Number(digits):'');
     lastValue.current=next;
-    setDisplay(digits);
+    setDisplay(neg?`-${digits}`:digits);
     onChange(next);
   };
-  return <input
-    ref={inputRef}
-    type="text"
-    inputMode="numeric"
-    autoComplete="off"
-    value={display}
-    onChange={change}
-    onFocus={e=>{
-      const raw=e.currentTarget.value;
-      const caret=e.currentTarget.selectionStart??raw.length;
-      caretDigits.current=raw.slice(0,caret).replace(/\D/g,'').length;
-      lastValue.current=value;
-      setFocused(true);
-      setDisplay(Number(value)?moneyDigits(value):'');
-    }}
-    onBlur={()=>{
-      setFocused(false);
-      setDisplay(formatGroupedMoney(value));
-    }}
-    onKeyDown={e=>{if(e.key==='-'||e.key==='Subtract')e.preventDefault()}}
-    placeholder={placeholder}
-  />;
+  const isNeg=/^[−-]/.test(String(display||'').trim());
+  return <div className="money-input-wrap" style={{display:'flex',flexDirection:'column',gap:4,width:'100%'}}>
+    <input
+      ref={inputRef}
+      type="text"
+      inputMode="numeric"
+      autoComplete="off"
+      aria-invalid={isNeg}
+      value={display}
+      onChange={change}
+      onFocus={e=>{
+        const raw=e.currentTarget.value;
+        const caret=e.currentTarget.selectionStart??raw.length;
+        caretDigits.current=raw.slice(0,caret).replace(/\D/g,'').length;
+        lastValue.current=value;
+        setFocused(true);
+        const valRaw=String(value??'').trim();
+        const neg=/^[−-]/.test(valRaw);
+        setDisplay(neg?`-${moneyDigits(valRaw)}`:(Number(value)?moneyDigits(value):''));
+      }}
+      onBlur={()=>{
+        setFocused(false);
+        setDisplay(formatGroupedMoney(value));
+      }}
+      placeholder={placeholder}
+    />
+    {isNeg&&<small role="alert" style={{color:'var(--red,#d74358)',fontSize:11,fontWeight:600}}>Không được nhập số âm.</small>}
+  </div>;
 }
 function positionAfterDigits(value,digitCount){
   if(digitCount<=0)return 0;

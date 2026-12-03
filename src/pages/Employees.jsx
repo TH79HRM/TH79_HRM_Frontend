@@ -4,7 +4,7 @@ import {Plus,Search,Upload,Download,FileSpreadsheet,Eye,Pencil,FolderOpen,Trash2
 import {api,qs} from '../lib/api';
 import {Loading,PageHeader,Badge,Empty,Modal,Toast} from '../components/ui';
 import {useAuth} from '../hooks/useAuth';
-import {entityId,entityKey} from '../lib/format';
+import {entityId,entityKey,employeeRouteId,fmtDate,initials} from '../lib/format';
 
 export default function Employees(){
   const {has,user}=useAuth();
@@ -29,7 +29,8 @@ export default function Employees(){
   useEffect(()=>{
     let active=true;
     const ctrl=new AbortController();
-    const t=setTimeout(()=>api('/employees'+qs(f),{signal:ctrl.signal}).then(r=>{if(active){setData(r);setError('');setSelected(new Set())}}).catch(e=>{if(active&&e.name!=='AbortError')setError(e.message)}),160);
+    const cleanQ=String(f.q||'').replace(/['";]/g,' ').replace(/\s+/g,' ').trim();
+    const t=setTimeout(()=>api('/employees'+qs({...f,q:cleanQ}),{signal:ctrl.signal}).then(r=>{if(active){setData(r);setError('');setSelected(new Set())}}).catch(e=>{if(active&&e.name!=='AbortError')setError(e.message)}),160);
     return()=>{active=false;ctrl.abort();clearTimeout(t)};
   },[f,reload]);
   useEffect(()=>{if(!toast)return;const t=setTimeout(()=>setToast(null),3600);return()=>clearTimeout(t)},[toast]);
@@ -49,7 +50,7 @@ export default function Employees(){
   const rows=data.items||[];
   const visibleIds=rows.map(entityId).filter(Boolean).map(String);
   const allVisible=visibleIds.length>0&&visibleIds.every(id=>selected.has(id));
-  const openEmployee=row=>{const id=entityId(row);if(!id){setError(`Hồ sơ ${row?.full_name||''} chưa có định danh hợp lệ.`);return}nav(`/employees/${encodeURIComponent(id)}`)};
+  const openEmployee=row=>{const id=employeeRouteId(row);if(!id){setError(`Hồ sơ ${row?.full_name||''} chưa có định danh hợp lệ.`);return}nav(`/employees/${encodeURIComponent(id)}`)};
   const options=(rows,label,prefix)=>(rows||[]).map((x,i)=>{const id=entityId(x);return <option key={entityKey(x,`${prefix}-${i}`)} value={id||''}>{x[label]}</option>});
   const toggleAll=()=>setSelected(prev=>{const next=new Set(prev);if(allVisible)visibleIds.forEach(id=>next.delete(id));else visibleIds.forEach(id=>next.add(id));return next});
   const toggle=id=>setSelected(prev=>{const next=new Set(prev);const key=String(id);next.has(key)?next.delete(key):next.add(key);return next});
@@ -185,14 +186,14 @@ export default function Employees(){
       <div className="table-wrap">
         <table className="employee-table employee-table-selectable">
           <thead><tr>{has('employee.delete')&&<th className="select-col"><input type="checkbox" checked={allVisible} onChange={toggleAll} aria-label="Chọn tất cả trang hiện tại"/></th>}<th>Nhân viên</th><th>Đơn vị &amp; Chức vụ</th><th>Ngày nhận việc</th><th>Liên hệ</th><th>Hồ sơ</th><th>Trạng thái</th><th className="actions-col"></th></tr></thead>
-          <tbody>{rows.map((e,i)=>{const id=entityId(e);return <tr key={entityKey(e,`employee-${i}`)} className={selected.has(String(id))?'row-selected':''}>
+          <tbody>{rows.map((e,i)=>{const id=entityId(e);const routeId=employeeRouteId(e);return <tr key={entityKey(e,`employee-${i}`)} className={selected.has(String(id))?'row-selected':''}>
             {has('employee.delete')&&<td className="select-col"><input type="checkbox" checked={selected.has(String(id))} onChange={()=>id&&toggle(id)} aria-label={`Chọn ${e.full_name}`}/></td>}
             <td><button className="person-cell person-link" onClick={()=>openEmployee(e)}><span className="mini-avatar">{initials(e.full_name)}</span><span><strong>{e.full_name}</strong><small>{e.employee_code}</small></span></button></td>
             <td><strong className="cell-main">{e.position_name||'Chưa có chức vụ'}</strong><small className="block">{[e.branch_name,e.department_name].filter(Boolean).join(' · ')||'Chưa phân đơn vị'}</small></td>
             <td><strong className="cell-main">{fmtDate(e.join_date)}</strong>{e.probation_end_date&&<small className="block">Hết thử việc: {fmtDate(e.probation_end_date)}</small>}</td>
             <td><strong className="cell-main">{e.phone||'Chưa có SĐT'}</strong><small className="block">{e.email||'Chưa có email'}</small></td>
             <td><span className="doc-count"><FolderOpen/> {e.document_completed||0}/{e.document_total||0}</span></td><td><Badge value={e.employment_status}/></td>
-            <td><div className="row-actions"><button className="icon-button small" title="Xem hồ sơ" onClick={()=>openEmployee(e)}><Eye/></button>{has('employee.update')&&<button className="icon-button small" title="Chỉnh sửa" onClick={()=>id&&nav(`/employees/${encodeURIComponent(id)}/edit`)}><Pencil/></button>}{has('employee.delete')&&<button className="icon-button small danger-icon" title="Xóa nhân viên" onClick={()=>id&&setDeleteDialog({mode:'single',id,name:e.full_name})}><Trash2/></button>}</div></td>
+            <td><div className="row-actions"><button className="icon-button small" title="Xem hồ sơ" onClick={()=>openEmployee(e)}><Eye/></button>{has('employee.update')&&<button className="icon-button small" title="Chỉnh sửa" onClick={()=>routeId&&nav(`/employees/${encodeURIComponent(routeId)}/edit`)}><Pencil/></button>}{has('employee.delete')&&<button className="icon-button small danger-icon" title="Xóa nhân viên" onClick={()=>id&&setDeleteDialog({mode:'single',id,name:e.full_name})}><Trash2/></button>}</div></td>
           </tr>})}</tbody>
         </table>
         {!rows.length&&<Empty/>}

@@ -3,6 +3,7 @@ import {Users,UserPlus,CalendarClock,ShieldCheck,BrainCircuit,ScanSearch,ArrowRi
 import {useNavigate} from 'react-router-dom';
 import {api} from '../lib/api';
 import {Loading,PageHeader,StatCard,Empty} from '../components/ui';
+import {employeeRouteId} from '../lib/format';
 import {AreaChart,Area,BarChart,Bar,PieChart,Pie,Cell,XAxis,YAxis,CartesianGrid,Tooltip,ResponsiveContainer,Legend} from 'recharts';
 
 const pieColors=['#2c74ea','#6f5ce7','#22b58a','#f0a52b','#ea6279','#38a4c9'];
@@ -201,7 +202,7 @@ export default function Analytics(){
           type="button"
           key={i}
           className={`anomaly-card ${x.severity}`}
-          onClick={()=>x.employees?.[0]?.id&&nav(`/employees/${x.employees[0].id}`)}
+          onClick={()=>{const rid=employeeRouteId(x.employees?.[0]);if(rid)nav(`/employees/${encodeURIComponent(rid)}`)}}
         >
           <span><ScanSearch size={20}/></span>
           <div>

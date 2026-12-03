@@ -2,7 +2,7 @@ import {useEffect,useState} from 'react';
 import {Search,ArrowRight,LayoutDashboard,Users,Workflow,ChartNoAxesCombined,FileText,Settings,ScanFace,CalendarOff,Maximize2} from 'lucide-react';
 import {api} from '../lib/api';
 import {useNavigate} from 'react-router-dom';
-import {entityId,entityKey} from '../lib/format';
+import {entityKey,employeeRouteId,initials} from '../lib/format';
 
 const commands=[
   ['Dashboard','/',LayoutDashboard],
@@ -38,15 +38,15 @@ export default function CommandPalette({open,onClose}){
   const go=p=>{nav(p);onClose()};
 
   return <div className="command-backdrop" onMouseDown={e=>e.target===e.currentTarget&&onClose()}>
-    <div className="command-box">
+    <div className="command-box" role="dialog" aria-modal="true" aria-label="Tìm kiếm nhanh">
       <div className="command-input"><Search size={22}/><input autoFocus value={q} onChange={e=>setQ(e.target.value)} placeholder="Tìm nhân viên hoặc nhập chức năng..."/><kbd>ESC</kbd></div>
       <div className="command-scroll">
         {people.length>0&&<>
           <div className="command-section">NHÂN VIÊN</div>
           {people.map((p,i)=>{
-            const id=entityId(p);
+            const id=employeeRouteId(p);
             return <button key={entityKey(p,`cmd-person-${i}`)} disabled={!id} onClick={()=>id&&go(`/employees/${encodeURIComponent(id)}`)}>
-              <span className="mini-avatar">{p.full_name?.slice(-1)}</span>
+              <span className="mini-avatar">{initials(p.full_name)}</span>
               <span><strong>{p.full_name}</strong><small>{p.employee_code} · {p.position_name||'Chưa có chức vụ'} · {p.branch_name||'Chưa có chi nhánh'}</small></span>
               <ArrowRight size={17}/>
             </button>;

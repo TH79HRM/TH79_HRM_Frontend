@@ -44,7 +44,7 @@ export default function Leave() {
     setTypes(typeRes.items || []);
     await loadBalance(filterEmployee || user?.employee_id || '');
     if (canApprove) {
-      api('/employees?limit=200').then(r => setEmployees(r.items || [])).catch(() => {});
+      api('/employees?limit=200').then(r => setEmployees((r.items || []).filter(e => ['active', 'probation'].includes(e.employment_status)))).catch(() => {});
     }
   };
 
@@ -324,6 +324,30 @@ function LeaveOrOtForm({ types, employees, initial, canChooseEmployee, defaultEm
     }
   };
 
+function calcApproxWorkingDays(start, end) {
+  if (!start || !end || end < start) return 0;
+  let total = 0;
+  const cur = new Date(`${start}T00:00:00Z`);
+  const last = new Date(`${end}T00:00:00Z`);
+  for (let guard = 0; cur <= last && guard < 400; guard++) {
+    const dow = cur.getUTCDay();
+    if (dow >= 1 && dow <= 5) total += 1;
+    else if (dow === 6) total += 0.5;
+    cur.setUTCDate(cur.getUTCDate() + 1);
+  }
+  return total;
+}
+
+  const selectedType = types.find(t => String(t.id) === String(f.leave_type_id));
+  const approxReqDays = f.request_kind === 'leave' ? calcApproxWorkingDays(f.start_date, f.end_date) : 0;
+  const exceedsAnnual = Boolean(
+    f.request_kind === 'leave' &&
+    empBalance &&
+    !empBalance.is_probation &&
+    selectedType?.leave_code === 'ANNUAL' &&
+    approxReqDays > Number(empBalance.remaining_annual || 0)
+  );
+
   return <form className="form-stack" onSubmit={submit}>
     {err && <div className="form-error">{err}</div>}
     {canChooseEmployee && <label>
@@ -340,10 +364,10 @@ function LeaveOrOtForm({ types, employees, initial, canChooseEmployee, defaultEm
         <option value="overtime">Đăng ký làm thêm giờ (OT)</option>
       </select>
     </label>
-    {f.request_kind === 'leave' && empBalance && <div className={`leave-form-hint ${empBalance.is_probation ? 'warn' : 'info'}`}>
+    {f.request_kind === 'leave' && empBalance && <div className={`leave-form-hint ${empBalance.is_probation || exceedsAnnual ? 'warn' : 'info'}`}>
       {empBalance.is_probation
         ? <>Nhân viên đang <b>thử việc</b>: chưa dùng được phép năm, đơn nghỉ (trừ Thai sản) sẽ tính <b>không lương</b>. Phép tích lũy ({empBalance.accrued_during_probation} ngày) sẽ mở khi lên chính thức.</>
-        : <>Quỹ phép năm còn <b>{empBalance.remaining_annual}/{empBalance.annual_quota} ngày</b> hưởng 100% lương{empBalance.remaining_annual <= 0 ? ' (đã hết quỹ phép, đơn mới sẽ tính không lương)' : ''}.</>}
+        : <>Quỹ phép năm còn <b>{empBalance.remaining_annual}/{empBalance.annual_quota} ngày</b> hưởng 100% lương{empBalance.remaining_annual <= 0 ? ' (đã hết quỹ phép, đơn mới sẽ tính không lương)' : ''}.{exceedsAnnual ? <> Dự kiến <b>{approxReqDays}</b> ngày công vượt quỹ phép còn lại nên đơn sẽ tính <b>không lương</b>.</> : null}</>}
     </div>}
     {f.request_kind === 'leave' && <label>
       <span>Loại nghỉ phép</span>

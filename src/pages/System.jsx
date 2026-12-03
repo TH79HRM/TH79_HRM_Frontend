@@ -110,8 +110,8 @@ function SystemOverview({users,activity,onUsers,onActivity}){
         <div><h3>Tài khoản gần đây</h3><p>Hoạt động đăng nhập mới nhất</p></div>
         {users&&<button type="button" className="link-btn" onClick={onUsers}>Quản lý</button>}
       </div>
-      <div className="table-wrap" style={{flex:1,maxHeight:440,overflowY:'auto'}}>
-        {recentUsers.length?<table>
+      <div className="table-wrap" style={{flex:1,maxHeight:440,overflowY:'auto',overflowX:'auto'}}>
+        {recentUsers.length?<table className="recent-accounts-table" style={{minWidth:0,width:'100%'}}>
           <thead><tr><th>Tài khoản</th><th>Nhân viên</th><th>Đăng nhập gần nhất</th></tr></thead>
           <tbody>{recentUsers.map((u,i)=><tr key={u.manage_id??u.id??u.username??i}>
             <td><strong>{u.username}</strong><small className="block">{u.email}</small></td>
@@ -217,7 +217,7 @@ function OrgForm({type,initial,done}){
     {edit&&<div className="org-edit-identity"><Building2/><span><strong>{initial?.[nameKey]}</strong><small>ID liên kết: {initial?.id??'—'} · {initial?.[codeKey]}</small></span></div>}
     <label>Tên<input required minLength="2" maxLength="120" value={f[nameKey]} onChange={e=>setF({...f,[nameKey]:e.target.value})} placeholder="Nhập tên hiển thị"/></label>
     <div className="two-col">
-      <label>Mã<input required minLength="2" maxLength="30" pattern="[A-Za-z0-9._-]+" value={f[codeKey]} onChange={e=>setF({...f,[codeKey]:e.target.value.toUpperCase()})} placeholder="Ví dụ: CN010"/></label>
+      <label>Mã<input required minLength="2" maxLength="30" pattern="[A-Za-z0-9._\-]+" value={f[codeKey]} onChange={e=>setF({...f,[codeKey]:e.target.value.toUpperCase()})} placeholder="Ví dụ: CN010"/></label>
       <label>Trạng thái<select value={f.status} onChange={e=>setF({...f,status:e.target.value})}><option value="active">Đang hoạt động</option><option value="inactive">Ngưng hoạt động</option></select></label>
     </div>
     <div className="modal-form-actions"><button className="btn primary" disabled={busy}><Save/>{busy?'Đang lưu...':edit?'Lưu thay đổi':'Thêm mới'}</button></div>
@@ -298,7 +298,7 @@ function UserForm({roles,initial,done}){
     {error&&<div className="form-error">{error}</div>}
     {initial?.is_super_admin?<div className="user-admin-notice"><ShieldCheck/><span><strong>Tài khoản Super Admin</strong><small>Tài khoản này có toàn quyền hệ thống độc lập với vai trò RBAC.</small></span></div>:null}
     <div className="two-col">
-      <label>Tài khoản<input required minLength="3" maxLength="64" pattern="[A-Za-z0-9._-]+" value={f.username} onChange={e=>setF({...f,username:e.target.value})} onBlur={e=>setF(x=>({...x,username:e.target.value.trim()}))} autoComplete="off"/></label>
+      <label>Tài khoản<input required minLength="3" maxLength="64" pattern="[A-Za-z0-9._\-]+" value={f.username} onChange={e=>setF({...f,username:e.target.value})} onBlur={e=>setF(x=>({...x,username:e.target.value.trim()}))} autoComplete="off"/></label>
       <label>Email<input type="email" maxLength="254" value={f.email} onChange={e=>setF({...f,email:e.target.value})} onBlur={e=>setF(x=>({...x,email:e.target.value.trim()}))} placeholder="email@congty.vn"/></label>
     </div>
     <div className="two-col">
@@ -503,7 +503,7 @@ function RoleForm({permissions,done}){
   const [f,setF]=useState({role_code:'',role_name:'',description:'',permission_ids:[]}),[busy,setBusy]=useState(false),[error,setError]=useState('');
   const toggle=id=>setF(x=>({...x,permission_ids:x.permission_ids.includes(id)?x.permission_ids.filter(v=>v!==id):[...x.permission_ids,id]}));
   const submit=async e=>{e.preventDefault();setBusy(true);setError('');try{await api('/system/roles',{method:'POST',body:JSON.stringify(f)});done()}catch(err){setError(err.message)}finally{setBusy(false)}};
-  return <form className="form-stack" onSubmit={submit}>{error&&<div className="form-error">{error}</div>}<div className="two-col"><label>Mã vai trò<input required minLength="2" maxLength="40" pattern="[A-Za-z0-9._-]+" value={f.role_code} onChange={e=>setF({...f,role_code:e.target.value})}/></label><label>Tên vai trò<input required minLength="2" maxLength="120" value={f.role_name} onChange={e=>setF({...f,role_name:e.target.value})}/></label></div><label>Mô tả<input maxLength="500" value={f.description} onChange={e=>setF({...f,description:e.target.value})}/></label><div className="permission-grid">{permissions.map((p,i)=><label key={p.id??p.permission_code??i}><input type="checkbox" checked={f.permission_ids.includes(Number(p.id))} onChange={()=>toggle(Number(p.id))}/><span><strong>{p.permission_name}</strong><small>{p.permission_code}</small></span></label>)}</div><button className="btn primary" disabled={busy}>{busy?'Đang lưu...':'Lưu vai trò'}</button></form>;
+  return <form className="form-stack" onSubmit={submit}>{error&&<div className="form-error">{error}</div>}<div className="two-col"><label>Mã vai trò<input required minLength="2" maxLength="40" pattern="[A-Za-z0-9._\-]+" value={f.role_code} onChange={e=>setF({...f,role_code:e.target.value})}/></label><label>Tên vai trò<input required minLength="2" maxLength="120" value={f.role_name} onChange={e=>setF({...f,role_name:e.target.value})}/></label></div><label>Mô tả<input maxLength="500" value={f.description} onChange={e=>setF({...f,description:e.target.value})}/></label><div className="permission-grid">{permissions.map((p,i)=><label key={p.id??p.permission_code??i}><input type="checkbox" checked={f.permission_ids.includes(Number(p.id))} onChange={()=>toggle(Number(p.id))}/><span><strong>{p.permission_name}</strong><small>{p.permission_code}</small></span></label>)}</div><button className="btn primary" disabled={busy}>{busy?'Đang lưu...':'Lưu vai trò'}</button></form>;
 }
 
 function systemStatusLabel(value){return ({active:'Đang hoạt động',inactive:'Ngưng hoạt động',locked:'Đã khóa',disabled:'Đã tắt',pending:'Chờ xử lý'})[String(value||'').toLowerCase()]||value||'—'}
