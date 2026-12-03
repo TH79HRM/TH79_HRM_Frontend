@@ -1,7 +1,7 @@
 import {Menu,Search,Sparkles} from 'lucide-react';
 import {useAuth} from '../hooks/useAuth';
 
-export default function Header({onCommand,onMenu}){
+export default function Header({onCommand,onMenu,mobileTitle='TH79 HRM'}){
   const {user}=useAuth();
   const displayName=user?.full_name||user?.username||'Quản trị viên';
 
@@ -10,6 +10,7 @@ export default function Header({onCommand,onMenu}){
       <button className="icon-button mobile-menu" type="button" onClick={onMenu} aria-label="Mở menu"><Menu/></button>
       <div className="welcome"><strong>TH79 HRM</strong><small>· {displayName}</small></div>
     </div>
+    <span className="mobile-topbar-title">{mobileTitle}</span>
     <div className="topbar-right">
       <button className="global-search global-search-trigger" type="button" onClick={onCommand} aria-label="Tìm kiếm nhanh">
         <span className="command-ai-icon"><Sparkles/></span>
