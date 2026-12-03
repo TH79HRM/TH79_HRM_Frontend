@@ -40,7 +40,10 @@ export default function EmployeeForm(){
       setLook(l);
       if(r){
         const salary=(r.salaryProfiles||[])[0]||{};
-        setForm({...initial,...normalize(r.employee),...normalizeSalary(salary)});
+        const emp=normalize(r.employee);
+        const validContractStatus=(l?.contractStatuses||[]).some(s=>String(s.id)===String(emp.contract_status_id));
+        if(!validContractStatus)emp.contract_status_id='';
+        setForm({...initial,...emp,...normalizeSalary(salary)});
       }
     }).catch(e=>active&&setError(e.message));
     return()=>{active=false};
@@ -115,7 +118,7 @@ export default function EmployeeForm(){
     {toast&&<Toast key={toast.key} message={toast.message} tone={toast.tone} onClose={()=>setToast(null)}/>}
 
     <div className="emp-sheet-topbar">
-      <button type="button" className="btn ghost small" onClick={()=>nav(-1)}><ArrowLeft size={15}/> Quay lại</button>
+      <button type="button" className="btn ghost small" onClick={()=>nav('/employees')}><ArrowLeft size={15}/> Quay lại</button>
       <div className="emp-sheet-title-wrap">
         <h1>{edit?'CHỈNH SỬA THÔNG TIN NHÂN VIÊN':'THÊM NHÂN VIÊN MỚI'}</h1>
         <p>{edit?`${form.full_name||'Nhân viên'} · ${form.employee_code||'Chưa có mã'}`:'Điền thông tin nhân sự, lương và hồ sơ đính kèm.'}</p>
@@ -214,7 +217,7 @@ export default function EmployeeForm(){
             </FormRow>
             <FormRow label="SĐT / Mail:">
               <div className="emp-hrow-pair">
-                <input type="tel" maxLength="20" value={form.phone||''} onChange={e=>set('phone',e.target.value)} placeholder="Số điện thoại"/>
+                <input type="tel" maxLength="20" value={form.phone||''} onChange={e=>set('phone',e.target.value.replace(/[^\d+\s.-]/g,''))} placeholder="Số điện thoại"/>
                 <input type="email" maxLength="254" value={form.email||''} onChange={e=>set('email',e.target.value)} placeholder="Mail"/>
               </div>
             </FormRow>

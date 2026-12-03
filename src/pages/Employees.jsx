@@ -26,8 +26,9 @@ export default function Employees(){
   useEffect(()=>{let active=true;api('/employees/lookups').then(r=>active&&setLook(r)).catch(e=>active&&setError(e.message));return()=>{active=false}},[]);
   useEffect(()=>{
     let active=true;
-    const t=setTimeout(()=>api('/employees'+qs(f)).then(r=>{if(active){setData(r);setError('');setSelected(new Set())}}).catch(e=>active&&setError(e.message)),160);
-    return()=>{active=false;clearTimeout(t)};
+    const ctrl=new AbortController();
+    const t=setTimeout(()=>api('/employees'+qs(f),{signal:ctrl.signal}).then(r=>{if(active){setData(r);setError('');setSelected(new Set())}}).catch(e=>{if(active&&e.name!=='AbortError')setError(e.message)}),160);
+    return()=>{active=false;ctrl.abort();clearTimeout(t)};
   },[f,reload]);
   useEffect(()=>{if(!toast)return;const t=setTimeout(()=>setToast(null),3600);return()=>clearTimeout(t)},[toast]);
 
