@@ -1,5 +1,5 @@
 import {useEffect,useMemo,useState} from 'react';
-import {GraduationCap,Plus,Search,SlidersHorizontal,Save} from 'lucide-react';
+import {Plus,Search,Save} from 'lucide-react';
 import {api} from '../lib/api';
 import {Loading,PageHeader,Badge,Modal,Empty} from '../components/ui';
 import {fmtDate,money} from '../lib/format';import {useAuth} from '../hooks/useAuth';
@@ -10,7 +10,7 @@ export default function Training(){
   const courses=useMemo(()=>!d?[]:(d.courses||[]).filter(c=>{const hay=`${c.course_code||''} ${c.course_name||''} ${c.provider||''}`.toLowerCase();return(!q||hay.includes(q.toLowerCase()))&&(!status||c.status===status)}),[d,q,status]);
   if(!d)return <Loading/>;
   return <><PageHeader eyebrow="ĐÀO TẠO" title="Đào tạo nhân sự" subtitle="Theo dõi khóa đào tạo, thời gian, chi phí và số nhân sự tham gia." actions={has('training.manage')&&<button className="btn primary" onClick={()=>setOpen(true)}><Plus size={17}/> Thêm khóa học</button>}/>
-  <section className="card filter-card page-filter-card"><div className="filters training-filters"><label className="search-box"><Search size={17}/><input value={q} onChange={e=>setQ(e.target.value)} placeholder="Mã khóa, tên khóa, đơn vị đào tạo..."/></label><select value={status} onChange={e=>setStatus(e.target.value)}><option value="">Tất cả trạng thái</option><option value="planned">Kế hoạch</option><option value="ongoing">Đang diễn ra</option><option value="completed">Hoàn tất</option><option value="cancelled">Đã hủy</option></select><button className="btn filter-auto" type="button"><SlidersHorizontal size={16}/> Lọc tự động</button></div></section>
+  <section className="card filter-card page-filter-card"><div className="filters training-filters"><label className="search-box"><Search size={17}/><input value={q} onChange={e=>setQ(e.target.value)} placeholder="Mã khóa, tên khóa, đơn vị đào tạo..."/></label><select value={status} onChange={e=>setStatus(e.target.value)}><option value="">Tất cả trạng thái</option><option value="planned">Kế hoạch</option><option value="ongoing">Đang diễn ra</option><option value="completed">Hoàn tất</option><option value="cancelled">Đã hủy</option></select></div></section>
   <section className="card data-card"><div className="card-head"><div><h3>Khóa đào tạo</h3><p>{courses.length} kết quả</p></div></div><div className="table-wrap"><table><thead><tr><th>Mã khóa</th><th>Tên khóa học</th><th>Thời gian</th><th>Nhân sự</th><th>Chi phí</th><th>Trạng thái</th></tr></thead><tbody>{courses.map(c=><tr key={c.id??c._id}><td>{c.course_code||'—'}</td><td><strong>{c.course_name}</strong><small className="block">{c.provider||c.note||''}</small></td><td>{fmtDate(c.start_date)} {c.end_date?`→ ${fmtDate(c.end_date)}`:''}</td><td>{c.members?.length||0}</td><td>{money(c.cost||0)}</td><td><Badge value={c.status}/></td></tr>)}</tbody></table>{!courses.length&&<Empty title="Chưa có khóa đào tạo"/>}</div></section>
   <Modal open={open} onClose={()=>setOpen(false)} title="Thêm khóa đào tạo"><TrainingForm done={()=>{setOpen(false);load()}}/></Modal></>;
 }

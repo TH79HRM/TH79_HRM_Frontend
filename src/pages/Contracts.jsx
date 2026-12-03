@@ -1,5 +1,5 @@
 import {useEffect,useMemo,useState} from 'react';
-import {Plus,Search,CalendarClock,FileSignature,Save} from 'lucide-react';
+import {Search,FileSignature,Save} from 'lucide-react';
 import {api} from '../lib/api';
 import {Loading,PageHeader,Badge,Modal,Empty} from '../components/ui';
 import {fmtDate,money} from '../lib/format';
@@ -22,11 +22,10 @@ export default function Contracts(){
       <div className="filters contract-filters">
         <label className="search-box"><Search size={17}/><input value={q} onChange={e=>setQ(e.target.value)} placeholder="Tên nhân viên, mã NV, số hợp đồng..."/></label>
         <select value={status} onChange={e=>setStatus(e.target.value)}><option value="">Tất cả trạng thái</option><option value="draft">Nháp</option><option value="active">Hiệu lực</option><option value="expired">Hết hạn</option><option value="terminated">Chấm dứt</option><option value="cancelled">Đã hủy</option></select>
-        <button className="btn filter-auto" type="button"><CalendarClock size={16}/> Lọc tự động</button>
       </div>
     </section>
     <section className="card data-card">
-      <div className="card-head"><div><h3>Danh sách hợp đồng</h3><p>{items.length} hợp đồng</p></div><span className="internal-data"><CalendarClock/> Theo dõi thời hạn</span></div>
+      <div className="card-head"><div><h3>Danh sách hợp đồng</h3><p>{items.length} hợp đồng</p></div></div>
       <div className="table-wrap"><table><thead><tr><th>Nhân viên</th><th>Số hợp đồng</th><th>Loại hợp đồng</th><th>Thời hạn</th><th>Lương cơ bản</th><th>Trạng thái</th></tr></thead><tbody>{items.map(c=><tr key={c.id??c._id}><td><strong>{c.employee?.full_name||`NV #${c.employee_id}`}</strong><small className="block">{c.employee?.employee_code||'—'}</small></td><td>{c.contract_no||'—'}</td><td>{c.contract_type_name||'—'}</td><td>{fmtDate(c.start_date)} {c.end_date?`→ ${fmtDate(c.end_date)}`:'→ Không thời hạn'}</td><td>{c.base_salary?money(c.base_salary):'—'}</td><td><Badge value={c.status}/></td></tr>)}</tbody></table>{!items.length&&<Empty title="Chưa có hợp đồng chi tiết" detail="Tạo hợp đồng để theo dõi thời hạn, lương và tình trạng hiệu lực."/>}</div>
     </section>
     <Modal open={open} onClose={()=>setOpen(false)} title="Thêm hợp đồng lao động"><ContractForm types={types} done={()=>{setOpen(false);load()}}/></Modal>

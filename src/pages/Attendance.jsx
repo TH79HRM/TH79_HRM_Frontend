@@ -129,7 +129,90 @@ export default function Attendance() {
 
   const pendingAdjCount = adjustments.filter(a => a.status === 'pending').length;
 
-  return <>
+  return <div className="attendance-page">
+    <style>{`
+      .attendance-page .attendance-scanner-card .camera-viewport{
+        min-height:220px !important;
+        height:clamp(220px, 30vh, 330px) !important;
+      }
+      .attendance-page .attendance-scanner-card .camera-viewport.compact{
+        min-height:200px !important;
+        height:clamp(200px, 27vh, 290px) !important;
+      }
+      .attendance-page .attendance-scanner-card .face-ring{
+        width:175px !important;
+        height:215px !important;
+      }
+      .attendance-page .attendance-scanner-card .qr-box{
+        width:180px !important;
+        height:180px !important;
+      }
+      .attendance-page .attendance-terminal-grid{
+        grid-template-columns:minmax(0, 1.15fr) minmax(320px, 0.85fr);
+        align-items:stretch;
+      }
+      .attendance-page .attendance-feed-card{
+        display:flex;
+        flex-direction:column;
+      }
+      .attendance-page .attendance-feed-list{
+        flex:1;
+        max-height:460px;
+      }
+      .attendance-page .ts-card-actions{
+        display:flex;
+        align-items:center;
+        gap:8px;
+        flex-wrap:wrap;
+        justify-content:flex-end;
+      }
+      @media (max-width:1100px){
+        .attendance-page .attendance-terminal-grid{
+          grid-template-columns:1fr;
+        }
+      }
+      @media (max-width:680px){
+        .attendance-page .stats-grid.five{
+          grid-template-columns:repeat(2, minmax(0, 1fr));
+          gap:8px;
+        }
+        .attendance-page .stats-grid.five > :last-child:nth-child(odd){
+          grid-column:1 / -1;
+        }
+        .attendance-page .stats-grid.five .stat-card{
+          padding:12px;
+          min-height:76px;
+        }
+        .attendance-page .attendance-tabs{
+          display:flex;
+          flex-wrap:wrap;
+          gap:6px;
+          padding:8px;
+          overflow-x:visible;
+          margin-bottom:12px;
+        }
+        .attendance-page .attendance-tabs > button{
+          flex:1 1 auto;
+          justify-content:center;
+          padding:7px 10px;
+          min-height:36px;
+          font-size:12px;
+          border:1px solid var(--border);
+          border-radius:8px;
+          background:var(--surface2, #f8fafc);
+          white-space:nowrap;
+        }
+        .attendance-page .attendance-tabs > button.active{
+          background:#eef5ff;
+          border-color:#1f74ec;
+          color:#1f74ec;
+        }
+        .attendance-page .ts-card-actions{
+          width:100%;
+          justify-content:flex-start;
+        }
+      }
+    `}</style>
     {toast && <Toast key={toast.key} message={toast.message} tone={toast.tone} onClose={() => setToast(null)} />}
 
     <PageHeader
@@ -227,7 +310,7 @@ export default function Attendance() {
           <h3>Bảng chấm công tháng {String(month).padStart(2, '0')}/{year}</h3>
           <p>Công chuẩn tham chiếu: {timesheet?.standardWorkDays || 26} ngày · Tổng hợp công thực tế, phép năm hưởng lương, nghỉ lễ và tăng ca</p>
         </div>
-        <div className="page-actions">
+        <div className="ts-card-actions">
           <div className="ts-view-switch" role="group" aria-label="Chế độ xem bảng công">
             <button type="button" className={tsView === 'summary' ? 'active' : ''} onClick={() => setTsView('summary')}>Tổng hợp gọn</button>
             <button type="button" className={tsView === 'matrix' ? 'active' : ''} onClick={() => setTsView('matrix')}>Bảng 31 ngày</button>
@@ -424,7 +507,7 @@ export default function Attendance() {
       <section className="card">
         <div className="card-head">
           <div><h3>Ngày lễ hưởng lương</h3><p>Tự động cập nhật ngày lễ theo năm mới và cộng công lễ khi tổng hợp bảng công</p></div>
-          <div className="page-actions">
+          <div className="ts-card-actions">
             <select value={holidayYear} onChange={e => setHolidayYear(e.target.value)}>
               <option value="">Tất cả năm</option>
               {[...new Set([year - 1, year, year + 1, ...holidays.map(h => Number(String(h.holiday_date || '').slice(0, 4))).filter(Boolean)])]
@@ -505,7 +588,7 @@ export default function Attendance() {
     <Modal open={Boolean(tsDetailRow)} onClose={() => setTsDetailRow(null)} title={`Lịch chấm công tháng ${String(month).padStart(2, '0')}/${year} — ${tsDetailRow?.full_name || ''}`} wide>
       {tsDetailRow && timesheet && <TimesheetCalendar row={tsDetailRow} month={month} year={year} daysInMonth={timesheet.daysInMonth} standardWorkDays={timesheet.standardWorkDays || 26} />}
     </Modal>
-  </>;
+  </div>;
 }
 
 function EnrollmentDialog({ emp, mode, canManage, onDone }) {

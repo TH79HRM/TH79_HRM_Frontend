@@ -1,5 +1,5 @@
 import {useEffect,useMemo,useState} from 'react';
-import {Calculator,CalendarDays,Eye,Plus,RefreshCw,Save,Search,Settings2,UsersRound,WalletCards} from 'lucide-react';
+import {Calculator,CalendarDays,Eye,Info,Plus,RefreshCw,Save,Search,Settings2,UsersRound,WalletCards} from 'lucide-react';
 import {api} from '../lib/api';
 import {Loading,PageHeader,Badge,Modal,Empty,Toast} from '../components/ui';
 import PayslipModal from '../components/PayslipModal';
@@ -32,6 +32,8 @@ export default function Payroll(){
   const [summary,setSummary]=useState(null);
   const [activeId,setActiveId]=useState('');
   const [detail,setDetail]=useState(null);
+  const [detailLoading,setDetailLoading]=useState(false);
+  const [detailError,setDetailError]=useState('');
   const [openPeriod,setOpenPeriod]=useState(false);
   const [openSettings,setOpenSettings]=useState(false);
   const [payslip,setPayslip]=useState(null);
@@ -50,18 +52,33 @@ export default function Payroll(){
   };
   useEffect(()=>{loadSummary(true).catch(e=>notify(e.message,'error'))},[]);
   useEffect(()=>{
-    if(!activeId){setDetail(null);return}
+    if(!activeId){setDetail(null);setDetailLoading(false);setDetailError('');return}
     let active=true;
     setDetail(null);
+    setDetailLoading(true);
+    setDetailError('');
     fetchPayrollDetail(activeId,canViewSensitive).then(({detail:r,lookupFailures})=>{
       if(!active)return;
       setDetail(r);
+      setDetailLoading(false);
       if(lookupFailures)notify(`Không tải được thông tin bổ sung của ${lookupFailures} nhân viên.`,'error');
-    }).catch(e=>active&&notify(e.message,'error'));
+    }).catch(e=>{
+      if(!active)return;
+      setDetailLoading(false);
+      setDetailError(e.message||'Không thể tải dữ liệu kỳ lương.');
+      notify(e.message,'error');
+    });
     return()=>{active=false};
   },[activeId,canViewSensitive]);
 
-  const reloadDetail=async()=>{if(!activeId)return;const {detail:r,lookupFailures}=await fetchPayrollDetail(activeId,canViewSensitive);setDetail(r);if(lookupFailures)notify(`Không tải được thông tin bổ sung của ${lookupFailures} nhân viên.`,'error');await loadSummary(false)};
+  const reloadDetail=async()=>{
+    if(!activeId)return;
+    setDetailError('');
+    const {detail:r,lookupFailures}=await fetchPayrollDetail(activeId,canViewSensitive);
+    setDetail(r);
+    if(lookupFailures)notify(`Không tải được thông tin bổ sung của ${lookupFailures} nhân viên.`,'error');
+    await loadSummary(false);
+  };
   const periods=summary?.periods||[];
   const period=detail?.period;
   const items=detail?.items||[];
@@ -76,6 +93,16 @@ export default function Payroll(){
       return `${e.full_name||''} ${e.employee_code||''} ${e.position_name||''}`.toLowerCase().includes(q);
     });
   },[items,query,modeFilter]);
+
+  const reconciliation=useMemo(()=>{
+    const totalGross=Number(period?.total_gross??items.reduce((s,x)=>s+(Number(x.gross_salary)||0),0))||0;
+    const totalDeduction=Number(period?.total_deduction??items.reduce((s,x)=>s+(Number(x.total_deduction)||0),0))||0;
+    const totalNet=Number(period?.total_net??items.reduce((s,x)=>s+Math.max(0,Number(x.net_salary)||0),0))||0;
+    const rawNetSum=totalGross-totalDeduction;
+    const clampedCount=items.filter(x=>(Number(x.gross_salary)||0)-(Number(x.total_deduction)||0)<0).length;
+    const diff=Math.round(totalNet-rawNetSum);
+    return {totalGross,totalDeduction,totalNet,rawNetSum,clampedCount,diff,hasGap:items.length>0&&(clampedCount>0||Math.abs(diff)>0)};
+  },[period,items]);
 
   const saveItem=async(item,patch)=>{
     const id=item.manage_id||item.id;
@@ -92,7 +119,7 @@ export default function Payroll(){
           :r.item;
       setDetail(d=>{
         const nextItems=(d?.items||[]).map(x=>(x.manage_id||x.id)===(item.manage_id||item.id)?{...x,...savedItem,employee:x.employee}:x);
-        const totals=nextItems.reduce((a,x)=>{a.gross+=Number(x.gross_salary)||0;a.deduction+=Number(x.total_deduction)||0;a.net+=Number(x.net_salary)||0;return a},{gross:0,deduction:0,net:0});
+        const totals=nextItems.reduce((a,x)=>{a.gross+=Number(x.gross_salary)||0;a.deduction+=Number(x.total_deduction)||0;a.net+=Math.max(0,Number(x.net_salary)||0);return a},{gross:0,deduction:0,net:0});
         return {...d,items:nextItems,period:{...d.period,total_employee:nextItems.length,total_gross:totals.gross,total_deduction:totals.deduction,total_net:totals.net}};
       });
       loadSummary(false).catch(()=>{});
@@ -128,43 +155,92 @@ export default function Payroll(){
       {has('payroll.manage')&&<button className="btn primary" onClick={()=>setOpenPeriod(true)}><Plus/> Tạo kỳ lương</button>}
     </>}/>
 
-    <section className="payroll-period-strip">
-      {periods.map(p=><button key={periodKey(p)} className={`payroll-period-card ${String(activeId)===String(periodKey(p))?'active':''}`} onClick={()=>setActiveId(periodKey(p))}>
-        <span><CalendarDays/></span><div><strong>{p.salary_name||`Bảng lương ${p.salary_month}/${p.salary_year}`}</strong><small>{p.salary_code||''}</small></div><em>{p.total_employee||0} NV</em>
+    <section className="payroll-period-strip" style={{maxWidth:'100%',minWidth:0}}>
+      {periods.map(p=><button
+        key={periodKey(p)}
+        type="button"
+        style={{maxWidth:'min(320px, 100%)',flex:'0 0 auto',boxSizing:'border-box'}}
+        className={`payroll-period-card ${String(activeId)===String(periodKey(p))?'active':''}`}
+        onClick={()=>setActiveId(periodKey(p))}
+      >
+        <span><CalendarDays/></span>
+        <div>
+          <strong>{formatPeriodName(p)}</strong>
+          <small>{formatPeriodCode(p)}</small>
+        </div>
+        <em>{p.total_employee||0} NV</em>
       </button>)}
-      {!periods.length&&<div className="card payroll-empty-period"><WalletCards/><div><strong>Chưa có kỳ lương</strong><span>Tạo kỳ lương mới để hệ thống tự nạp danh sách nhân sự.</span></div></div>}
     </section>
+
+    {!periods.length&&<section className="card" style={{padding:'36px 24px',textAlign:'center',display:'flex',flexDirection:'column',alignItems:'center',gap:12}}>
+      <div style={{width:52,height:52,borderRadius:14,background:'#eff6ff',color:'#2563eb',display:'grid',placeItems:'center'}}><WalletCards size={24}/></div>
+      <div>
+        <h3 style={{margin:'0 0 6px',fontSize:17}}>Chưa có kỳ lương nào</h3>
+        <p style={{margin:0,color:'var(--muted)',fontSize:13.5,maxWidth:460}}>Tạo kỳ lương đầu tiên để hệ thống tự động nạp danh sách nhân sự, đồng bộ công &amp; OT và tính toán bảng lương.</p>
+      </div>
+      {has('payroll.manage')&&<button type="button" className="btn primary" onClick={()=>setOpenPeriod(true)}><Plus size={16}/> Tạo kỳ lương đầu tiên</button>}
+    </section>}
+
+    {activeId&&detailLoading&&!period&&<Loading label="Đang tải chi tiết kỳ lương..."/>}
+
+    {activeId&&!detailLoading&&detailError&&!period&&<section className="card" style={{padding:'28px 20px',textAlign:'center',display:'flex',flexDirection:'column',alignItems:'center',gap:12}}>
+      <Empty title="Không thể tải chi tiết kỳ lương" detail={detailError}/>
+      <button type="button" className="btn primary" onClick={()=>reloadDetail().catch(e=>setDetailError(e.message))}><RefreshCw size={15}/> Thử tải lại</button>
+    </section>}
 
     {period&&<>
       <section className="payroll-summary-grid">
         <PayrollStat label="Nhân sự" value={items.length} icon={UsersRound} tone="info"/>
-        <PayrollStat label="Tổng Gross" value={money(period.total_gross)} icon={WalletCards} tone="primary"/>
-        <PayrollStat label="Khấu trừ" value={money(period.total_deduction)} icon={Calculator} tone="warning"/>
-        <PayrollStat label="Thực lãnh" value={money(period.total_net)} icon={Save} tone="success"/>
+        <PayrollStat label="Tổng Gross" value={money(reconciliation.totalGross)} icon={WalletCards} tone="primary"/>
+        <PayrollStat label="Khấu trừ" value={money(reconciliation.totalDeduction)} icon={Calculator} tone="warning"/>
+        <PayrollStat label="Thực lãnh" value={money(reconciliation.totalNet)} icon={Save} tone="success"/>
       </section>
 
+      {reconciliation.hasGap&&<div className="payroll-policy-note" role="status">
+        <Info/>
+        <span>
+          <strong>Đối soát Gross − Khấu trừ ({money(reconciliation.rawNetSum)}) vs Thực lãnh ({money(reconciliation.totalNet)}):</strong> chênh {money(reconciliation.diff)} do {reconciliation.clampedCount>0?`${reconciliation.clampedCount} nhân sự có tổng khấu trừ vượt Gross được giới hạn thực lãnh tối thiểu 0 ₫`:'giới hạn thực lãnh tối thiểu 0 ₫ ở từng phiếu lương'}.
+        </span>
+      </div>}
+
       <section className="card payroll-workspace">
-        <div className="card-head payroll-workspace-head"><div><h3>{period.salary_name}</h3><p>Công chuẩn {period.standard_work_days||26} ngày · khoản khấu trừ tự lưu khi rời ô.</p></div><div className="payroll-tools">
+        <div className="card-head payroll-workspace-head"><div><h3>{formatPeriodName(period)}</h3><p>Công chuẩn {period.standard_work_days||26} ngày · khoản khấu trừ tự lưu khi rời ô.</p></div><div className="payroll-tools">
           <span className="internal-data">{settingsSnapshot.version||'Mặc định pháp lý 2026'}</span>
           {has('payroll.manage')&&<button className="btn ghost small" disabled={busy} onClick={syncEmployees}><UsersRound/> Đồng bộ nhân sự</button>}
           {has('payroll.manage')&&<button className="btn ghost small" disabled={busy} onClick={syncAttendance}><CalendarDays/> Đồng bộ công &amp; OT</button>}
-          {has('payroll.manage')&&<button className="btn primary small" disabled={busy} onClick={recalculate}><RefreshCw/> Tính lại theo quy định</button>}
+          {has('payroll.manage')&&items.length>0&&<button className="btn primary small" disabled={busy} onClick={recalculate}><RefreshCw/> Tính lại theo quy định</button>}
         </div></div>
 
-        <div className="payroll-filterbar">
-          <label className="search-box"><Search/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Tìm nhân viên theo tên, mã NV, chức vụ..."/></label>
-          <div className="payroll-mode-tabs" role="tablist" aria-label="Chế độ khấu trừ">
-            <button type="button" role="tab" aria-selected={modeFilter==='all'} className={`payroll-mode-tab ${modeFilter==='all'?'active':''}`} onClick={()=>setModeFilter('all')}>Tất cả ({items.length})</button>
-            <button type="button" role="tab" aria-selected={modeFilter==='auto'} className={`payroll-mode-tab ${modeFilter==='auto'?'active':''}`} onClick={()=>setModeFilter('auto')}>Tự động</button>
-            <button type="button" role="tab" aria-selected={modeFilter==='manual'} className={`payroll-mode-tab ${modeFilter==='manual'?'active':''}`} onClick={()=>setModeFilter('manual')}>Chỉnh tay</button>
+        {!items.length?<div style={{padding:'36px 20px',textAlign:'center',display:'flex',flexDirection:'column',alignItems:'center',gap:12}}>
+          <div style={{width:52,height:52,borderRadius:14,background:'#eff6ff',color:'#2563eb',display:'grid',placeItems:'center'}}><Calculator size={24}/></div>
+          <div>
+            <h4 style={{margin:'0 0 6px',fontSize:16}}>Kỳ {formatPeriodName(period)} chưa có dữ liệu bảng lương</h4>
+            <p style={{margin:0,color:'var(--muted)',fontSize:13.5,maxWidth:500}}>
+              {has('payroll.manage')
+                ?'Chưa có dòng lương nào được tạo cho kỳ này. Bấm nút bên dưới để nạp nhân sự đang làm việc, đồng bộ công & OT và tính lương tự động.'
+                :'Chưa có dòng lương nào được khởi tạo cho kỳ này. Vui lòng liên hệ bộ phận Kế toán / Nhân sự để tính lương.'}
+            </p>
           </div>
-          <span className="payroll-filter-count">Hiển thị {filteredItems.length}/{items.length} nhân sự</span>
-        </div>
+          {has('payroll.manage')&&<div style={{display:'flex',gap:10,flexWrap:'wrap',justifyContent:'center',marginTop:4}}>
+            <button type="button" className="btn primary" disabled={busy} onClick={syncEmployees}><UsersRound size={16}/> {busy?'Đang xử lý...':'Nạp nhân sự & Khởi tạo lương'}</button>
+            <button type="button" className="btn ghost" disabled={busy} onClick={syncAttendance}><CalendarDays size={16}/> Đồng bộ công &amp; OT ngay</button>
+          </div>}
+        </div>:<>
+          <div className="payroll-filterbar">
+            <label className="search-box"><Search/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Tìm nhân viên theo tên, mã NV, chức vụ..."/></label>
+            <div className="payroll-mode-tabs" role="tablist" aria-label="Chế độ khấu trừ">
+              <button type="button" role="tab" aria-selected={modeFilter==='all'} className={`payroll-mode-tab ${modeFilter==='all'?'active':''}`} onClick={()=>setModeFilter('all')}>Tất cả ({items.length})</button>
+              <button type="button" role="tab" aria-selected={modeFilter==='auto'} className={`payroll-mode-tab ${modeFilter==='auto'?'active':''}`} onClick={()=>setModeFilter('auto')}>Tự động</button>
+              <button type="button" role="tab" aria-selected={modeFilter==='manual'} className={`payroll-mode-tab ${modeFilter==='manual'?'active':''}`} onClick={()=>setModeFilter('manual')}>Chỉnh tay</button>
+            </div>
+            <span className="payroll-filter-count">Hiển thị {filteredItems.length}/{items.length} nhân sự</span>
+          </div>
 
-        <div className="table-wrap payroll-table-wrap"><table className="payroll-detail-table">
-          <thead><tr><th>Nhân viên</th><th>Lương áp dụng</th><th>Ngày công</th><th>Thu nhập (Gross)</th><th>Khấu trừ</th><th>Thực lãnh</th><th className="actions-col">Thao tác</th></tr></thead>
-          <tbody>{filteredItems.map(item=><PayrollRow key={item.manage_id||item.id} item={item} canEdit={has('payroll.manage')} canViewSensitive={canViewSensitive} localPatch={patch=>localPatch(item,patch)} save={patch=>saveItem(item,patch)} openPayslip={()=>openPayslip(item)} openEditor={()=>setEditItem(item)}/>)}</tbody>
-        </table>{!filteredItems.length&&<Empty title={items.length?'Không tìm thấy nhân viên phù hợp':'Kỳ lương chưa có nhân viên'} detail={items.length?'Thử xóa từ khóa tìm kiếm hoặc đổi bộ lọc.':'Bấm Đồng bộ nhân sự để nạp danh sách hiện tại.'}/>}</div>
+          <div className="table-wrap payroll-table-wrap"><table className="payroll-detail-table">
+            <thead><tr><th>Nhân viên</th><th className="num">Lương áp dụng</th><th>Ngày công</th><th className="num">Thu nhập (Gross)</th><th className="num">Khấu trừ</th><th className="num">Thực lãnh</th><th className="num actions-col">Thao tác</th></tr></thead>
+            <tbody>{filteredItems.map(item=><PayrollRow key={item.manage_id||item.id} item={item} canEdit={has('payroll.manage')} canViewSensitive={canViewSensitive} localPatch={patch=>localPatch(item,patch)} save={patch=>saveItem(item,patch)} openPayslip={()=>openPayslip(item)} openEditor={()=>setEditItem(item)}/>)}</tbody>
+          </table>{!filteredItems.length&&<Empty title="Không tìm thấy nhân viên phù hợp" detail="Thử xóa từ khóa tìm kiếm hoặc đổi bộ lọc."/>}</div>
+        </>}
       </section>
     </>}
 
@@ -185,6 +261,9 @@ function PayrollRow({item,canEdit,canViewSensitive,localPatch,save,openPayslip,o
   const num=(field,value)=>{localPatch({[field]:value});};
   const commit=(field,value)=>save({[field]:Number(value)||0});
   const totalInsurance=(Number(item.social_insurance_employee)||0)+(Number(item.health_insurance_employee)||0)+(Number(item.unemployment_insurance_employee)||0);
+  const rawNet=(Number(item.gross_salary)||0)-(Number(item.total_deduction)||0);
+  const displayNet=Math.max(0,Number(item.net_salary??rawNet)||0);
+  const isClamped=rawNet<0;
   return <tr className={isManual?'manual-deduction-row':''}>
     <td className="payroll-person">
       <div className="payroll-person-top">
@@ -197,7 +276,10 @@ function PayrollRow({item,canEdit,canViewSensitive,localPatch,save,openPayslip,o
     <td className="payroll-days-cell">{canEdit?<div className="payroll-days-inline"><input className="payroll-number days" type="number" min="0" step="0.5" value={item.actual_work_days??0} onChange={e=>num('actual_work_days',e.target.value)} onBlur={e=>commit('actual_work_days',e.target.value)}/><span>/ {item.standard_work_days||26}</span></div>:<span>{item.actual_work_days} / {item.standard_work_days||26}</span>}</td>
     <td className="money-cell gross"><strong>{money(item.gross_salary)}</strong></td>
     <td className="money-cell"><strong>{money(item.total_deduction)}</strong></td>
-    <td className="money-cell net"><strong>{money(item.net_salary)}</strong></td>
+    <td className="money-cell net">
+      <strong>{money(displayNet)}</strong>
+      {isClamped&&<small title="Khấu trừ vượt Gross, thực lãnh được giữ ở mức 0 ₫">Âm {money(Math.abs(rawNet))} → giữ 0 ₫</small>}
+    </td>
     <td><div className="row-actions">{canEdit&&<button type="button" className="icon-button small" title="Chỉnh chi tiết lương, khấu trừ, OT, thưởng" aria-label="Chỉnh chi tiết lương, khấu trừ, OT, thưởng" onClick={openEditor}><Calculator/></button>}<button type="button" className="icon-button small" title="Xem phiếu lương & tải PDF" aria-label="Xem phiếu lương & tải PDF" onClick={openPayslip}><Eye/></button>{canEdit&&isManual&&<button type="button" className="icon-button small" title="Khôi phục tự động" aria-label="Khôi phục tự động" onClick={()=>save({force_auto:true,manual_deductions:false})}><RefreshCw/></button>}</div></td>
   </tr>;
 }
@@ -488,6 +570,17 @@ function SettingsForm({initial,versions,canEdit,done,onCancel}){
 }
 
 function periodKey(p){return String(p.manage_id||p.id||p._id||'')}
+function formatPeriodName(p){
+  if(p?.salary_name&&String(p.salary_name).trim().length>=3)return String(p.salary_name).trim();
+  if(p?.salary_month&&p?.salary_year)return `Bảng lương ${String(p.salary_month).padStart(2,'0')}/${p.salary_year}`;
+  return 'Bảng lương';
+}
+function formatPeriodCode(p){
+  const raw=String(p?.salary_code||'').trim();
+  if(raw&&!/^\d{1,3}$/.test(raw)&&raw.length>=3)return raw;
+  if(p?.salary_year&&p?.salary_month)return `TH79-${p.salary_year}-${String(p.salary_month).padStart(2,'0')}`;
+  return raw||'Kỳ lương';
+}
 function dateInput(v){if(!v)return '';const d=new Date(v);return Number.isNaN(d.getTime())?'':d.toISOString().slice(0,10)}
 function normalizeSettings(settings){
   const s=settings&&typeof settings==='object'?settings:{};

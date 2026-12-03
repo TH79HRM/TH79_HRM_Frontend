@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { CalendarOff, Check, Clock, Pencil, Plus, Search, Sparkles, Trash2, X } from 'lucide-react';
+import { CalendarOff, Check, Clock, Info, Pencil, Plus, Search, Sparkles, Trash2, X } from 'lucide-react';
 import { api } from '../lib/api';
 import { Badge, Empty, Loading, Modal, PageHeader, StatCard, Toast } from '../components/ui';
 import { fmtDate } from '../lib/format';
@@ -19,6 +19,7 @@ export default function Leave() {
   const [filterStatus, setFilterStatus] = useState('');
   const [openModal, setOpenModal] = useState(false);
   const [editing, setEditing] = useState(null);
+  const [showPolicyDetail, setShowPolicyDetail] = useState(false);
   const [toast, setToast] = useState(null);
 
   const notify = (message, tone = 'success') => setToast({ message, tone, key: Date.now() });
@@ -86,10 +87,31 @@ export default function Leave() {
     } catch (e) { notify(e.message, 'error'); }
   };
 
-  const pendingCount = requests.filter(r => r.status === 'pending').length;
-  const approvedOt = requests.filter(r => r.request_kind === 'overtime' && r.status === 'approved').reduce((s, r) => s + Number(r.hours || 0), 0);
   const selectedEmp = employees.find(e => String(e.id) === String(filterEmployee));
-  const balanceLabel = selectedEmp ? `Quỹ phép · ${selectedEmp.full_name}` : 'Quỹ phép năm';
+  const scopeRequests = selectedEmp ? requests.filter(r => String(r.employee_id) === String(selectedEmp.id)) : requests;
+  const pendingCount = scopeRequests.filter(r => r.status === 'pending').length;
+  const approvedOt = scopeRequests.filter(r => r.request_kind === 'overtime' && r.status === 'approved').reduce((s, r) => s + Number(r.hours || 0), 0);
+  const hasPersonalQuota = Boolean(selectedEmp || user?.employee_id);
+  const quotaLabel = selectedEmp
+    ? `Quỹ phép · ${selectedEmp.full_name}`
+    : canApprove
+      ? 'Quỹ phép cá nhân (của bạn)'
+      : 'Quỹ phép năm của bạn';
+  const quotaValue = !hasPersonalQuota
+    ? 'Chưa chọn'
+    : balance?.is_probation
+      ? '0 ngày (Thử việc)'
+      : `${balance?.remaining_annual ?? 12}/${balance?.annual_quota ?? 12} ngày`;
+  const quotaDetail = !hasPersonalQuota
+    ? 'Chọn nhân viên bên dưới để xem quỹ phép'
+    : balance?.is_probation
+      ? `Tích lũy ${balance?.accrued_during_probation ?? 0} ngày (mở khi chính thức)`
+      : selectedEmp
+        ? `Đã dùng ${balance?.used_annual ?? 0} ngày (cả thử việc)`
+        : canApprove
+          ? `Cá nhân bạn · Đã dùng ${balance?.used_annual ?? 0} ngày (lọc theo NV để tra cứu)`
+          : `Đã dùng ${balance?.used_annual ?? 0} ngày (gồm thời gian thử việc)`;
+  const scopeTag = selectedEmp ? selectedEmp.full_name : (canApprove ? 'Toàn công ty' : 'Của bạn');
 
   return <>
     {toast && <Toast key={toast.key} message={toast.message} tone={toast.tone} onClose={() => setToast(null)} />}
@@ -103,20 +125,57 @@ export default function Leave() {
     <div className="stats-grid four">
       <StatCard
         icon={CalendarOff}
-        label={balanceLabel}
-        value={balance?.is_probation ? '0 ngày (Thử việc)' : `${balance?.remaining_annual ?? 12}/${balance?.annual_quota ?? 12} ngày`}
-        detail={balance?.is_probation
-          ? `Tích lũy ${balance?.accrued_during_probation ?? 0} ngày (cộng dồn khi lên chính thức)`
-          : `Đã dùng ${balance?.used_annual ?? 0} ngày (gồm thời gian thử việc)`}
-        tone={balance?.is_probation ? 'amber' : 'green'}
+        label={quotaLabel}
+        value={quotaValue}
+        detail={quotaDetail}
+        tone={!hasPersonalQuota ? 'blue' : (balance?.is_probation ? 'amber' : 'green')}
       />
-      <StatCard icon={Clock} label="Đơn chờ duyệt" value={pendingCount} detail="Nghỉ phép & OT" tone="amber" />
-      <StatCard icon={Sparkles} label="Giờ OT đã duyệt" value={`${approvedOt} giờ`} detail="Tự động cộng khi tính lương" tone="violet" />
-      <StatCard icon={CalendarOff} label="Tổng số đơn" value={requests.length} detail={`${shown.length} đơn đang hiển thị`} tone="blue" />
+      <StatCard
+        icon={Clock}
+        label={canApprove && !selectedEmp ? 'Chờ duyệt · Toàn công ty' : 'Đơn chờ duyệt'}
+        value={pendingCount}
+        detail={`${scopeTag} · Nghỉ phép & OT`}
+        tone="amber"
+      />
+      <StatCard
+        icon={Sparkles}
+        label={canApprove && !selectedEmp ? 'OT đã duyệt · Công ty' : 'Giờ OT đã duyệt'}
+        value={`${approvedOt} giờ`}
+        detail={`${scopeTag} · Tự động cộng khi tính lương`}
+        tone="violet"
+      />
+      <StatCard
+        icon={CalendarOff}
+        label={canApprove && !selectedEmp ? 'Tổng đơn · Toàn công ty' : 'Tổng số đơn'}
+        value={scopeRequests.length}
+        detail={`${shown.length} đơn đang hiển thị`}
+        tone="blue"
+      />
     </div>
 
-    <div className="leave-policy-banner">
-      <strong>Chính sách phép năm:</strong> Mỗi nhân sự chính thức có <b>12 ngày phép có lương/năm</b> (1 ngày/tháng, cộng dồn cả thời gian thử việc) áp dụng cho mọi lý do nghỉ trừ <b>Thai sản</b>. Nhân sự đang <b>thử việc</b> chưa được sử dụng phép năm (xin nghỉ sẽ tính <b>không lương</b>). Phép dư cuối năm không tự động quy đổi thành tiền mặt nếu vẫn làm việc (chỉ thanh toán khi thôi việc; dồn phép theo thỏa thuận).
+    <div
+      className="payroll-policy-note"
+      style={{ margin: '0 0 14px', padding: '9px 13px', justifyContent: 'space-between', flexWrap: 'wrap', gap: '6px 12px' }}
+    >
+      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flex: '1 1 280px', minWidth: 0 }}>
+        <Info size={16} style={{ flex: 'none' }} />
+        <span>
+          Chính sách phép năm: 12 ngày/năm (1 ngày/tháng, cộng dồn từ thử việc; thử việc nghỉ tính không lương, trừ Thai sản).
+        </span>
+      </span>
+      <button
+        type="button"
+        className="link-btn"
+        style={{ fontSize: 12, whiteSpace: 'nowrap' }}
+        onClick={() => setShowPolicyDetail(v => !v)}
+      >
+        {showPolicyDetail ? 'Thu gọn' : 'Chi tiết quy định'}
+      </button>
+      {showPolicyDetail && (
+        <div style={{ width: '100%', paddingTop: 6, borderTop: '1px dashed var(--border)', fontSize: 12, color: 'var(--muted)' }}>
+          Nhân sự chính thức dùng phép có lương cho mọi lý do trừ Thai sản (hưởng BHXH). Phép dư cuối năm không tự động quy đổi tiền mặt khi đang làm việc (chỉ thanh toán khi thôi việc hoặc dồn phép theo thỏa thuận).
+        </div>
+      )}
     </div>
 
     <section className="card">
