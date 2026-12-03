@@ -29,7 +29,7 @@ export default function Employees(){
   useEffect(()=>{
     let active=true;
     const ctrl=new AbortController();
-    const cleanQ=String(f.q||'').replace(/['";]/g,' ').replace(/\s+/g,' ').trim();
+    const cleanQ=String(f.q||'').replace(/--+|\/\*|\*\/|['";=]/g,' ').replace(/\s+/g,' ').trim();
     const t=setTimeout(()=>api('/employees'+qs({...f,q:cleanQ}),{signal:ctrl.signal}).then(r=>{if(active){setData(r);setError('');setSelected(new Set())}}).catch(e=>{if(active&&e.name!=='AbortError')setError(e.message)}),160);
     return()=>{active=false;ctrl.abort();clearTimeout(t)};
   },[f,reload]);

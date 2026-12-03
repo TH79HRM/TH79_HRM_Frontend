@@ -25,8 +25,9 @@ export default function CommandPalette({open,onClose}){
     if(!open){setQ('');setPeople([]);return;}
     let active=true;
     const t=setTimeout(()=>{
-      if(q.trim().length>=2){
-        api(`/employees?q=${encodeURIComponent(q)}&limit=6`)
+      const cleanQ=q.replace(/--+|\/\*|\*\/|['";=]/g,' ').replace(/\s+/g,' ').trim();
+      if(cleanQ.length>=2){
+        api(`/employees?q=${encodeURIComponent(cleanQ)}&limit=6`)
           .then(r=>active&&setPeople(r.items||[]))
           .catch(()=>active&&setPeople([]));
       }else setPeople([]);
