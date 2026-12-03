@@ -311,12 +311,12 @@ export default function BiometricScanner({
   const activeList = employees.length ? employees : biometrics;
 
   return <div className={`scanner-shell ${kioskMode ? 'is-kiosk' : ''}`}>
-    <div className="scanner-mode-header">
+    {kioskMode && <div className="scanner-mode-header">
       <div className="scanner-mode-badge">
         <ScanFace size={18} />
         <div><strong>Chấm công bằng khuôn mặt</strong><small>Tự động nhận diện &amp; chụp khi ổn định</small></div>
       </div>
-    </div>
+    </div>}
 
     <div className="scanner-toolbar">
       <label>

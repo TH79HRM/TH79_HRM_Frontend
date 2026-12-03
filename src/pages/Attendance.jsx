@@ -132,41 +132,80 @@ export default function Attendance() {
   return <div className="attendance-page">
     <style>{`
       .attendance-page .attendance-scanner-card .camera-viewport{
-        min-height:480px !important;
-        height:clamp(480px, 64vh, 680px) !important;
+        min-height:520px !important;
+        height:clamp(520px, 66vh, 720px) !important;
       }
       .attendance-page .attendance-scanner-card .camera-viewport.compact{
         min-height:400px !important;
         height:clamp(400px, 52vh, 520px) !important;
       }
       .attendance-page .attendance-scanner-card .face-ring{
-        width:clamp(270px, 30vw, 390px) !important;
-        height:clamp(340px, 44vh, 480px) !important;
+        width:clamp(290px, 26vw, 420px) !important;
+        height:clamp(360px, 46vh, 500px) !important;
       }
       .attendance-page .attendance-scanner-card .qr-box{
         width:260px !important;
         height:260px !important;
       }
       .attendance-page .attendance-terminal-grid{
-        grid-template-columns:minmax(0, 1.7fr) minmax(290px, 0.7fr);
-        align-items:stretch;
+        grid-template-columns:1fr;
+        gap:16px;
       }
-      .attendance-page .attendance-feed-card{
-        display:flex;
-        flex-direction:column;
+      .attendance-page .excel-sheet-wrap{
+        overflow-x:auto;
+        border:1px solid var(--border);
+        border-radius:10px;
+        margin:0 18px 18px;
+        background:var(--surface);
       }
-      .attendance-page .attendance-feed-list{
-        flex:1;
-        max-height:680px;
+      .attendance-page .excel-table{
+        width:100%;
+        min-width:780px;
+        border-collapse:collapse;
+        font-size:13px;
+        font-variant-numeric:tabular-nums;
+      }
+      .attendance-page .excel-table th,
+      .attendance-page .excel-table td{
+        border:1px solid var(--border);
+        padding:9px 12px;
+        text-align:left;
+        white-space:nowrap;
+      }
+      .attendance-page .excel-table thead th{
+        background:var(--surface2, #f1f5f9);
+        color:var(--muted);
+        font-size:12px;
+        font-weight:700;
+      }
+      .attendance-page .excel-table tbody tr:nth-child(even){
+        background:rgba(148, 163, 184, 0.05);
+      }
+      .attendance-page .excel-table tbody tr:hover{
+        background:rgba(37, 99, 235, 0.05);
+      }
+      .attendance-page .excel-table .col-idx{
+        width:48px;
+        text-align:center;
+        color:var(--muted);
+        background:var(--surface2, #f8fafc);
+        font-weight:600;
+      }
+      .attendance-page .excel-table .col-num{
+        text-align:center;
+        font-weight:600;
       }
       .attendance-page .camera-standby svg{
-        width:64px;
-        height:64px;
+        width:72px;
+        height:72px;
       }
       .attendance-page .camera-standby strong{
-        font-size:18px;
+        font-size:20px;
       }
       @media (max-width:680px){
+        .attendance-page .excel-sheet-wrap{
+          margin:0 12px 14px;
+        }
         .attendance-page .attendance-scanner-card .camera-viewport{
           min-height:420px !important;
           height:clamp(420px, 56vh, 520px) !important;
@@ -295,27 +334,39 @@ export default function Attendance() {
           </div>
           <button type="button" className="icon-button" onClick={loadCore} title="Làm mới"><RefreshCw size={16} /></button>
         </div>
-        <div className="attendance-feed-list">
-          {(overview.recentRecords || []).map(r => <div key={r.id} className="attendance-feed-row">
-            <span className="mini-avatar">{initials(r.employee?.full_name)}</span>
-            <div className="feed-copy">
-              <strong>{r.employee?.full_name || `NV #${r.employee_id}`}</strong>
-              <small>
-                {r.employee?.employee_code} · {methodLabel(r.check_in_method)}
-                {r.check_in_confidence ? ` (${r.check_in_confidence}%)` : ''}
-              </small>
-            </div>
-            <div className="feed-times">
-              <span>Vào: <b>{r.check_in_label || '—'}</b></span>
-              <span>Ra: <b>{r.check_out_label || '—'}</b></span>
-            </div>
-            <Badge
-              value={attendanceStatusLabel(r.status)}
-              tone={r.status === 'present' ? 'success' : r.status === 'late' || r.status === 'late_and_early' ? 'warning' : 'neutral'}
-            />
-          </div>)}
-          {!(overview.recentRecords || []).length && <Empty title="Chưa có lượt chấm công hôm nay" detail="Hãy thử quét khuôn mặt, bảng tên QR hoặc vân tay ở bên trái." />}
-        </div>
+        {(overview.recentRecords || []).length ? <div className="excel-sheet-wrap">
+          <table className="excel-table">
+            <thead>
+              <tr>
+                <th className="col-idx">STT</th>
+                <th>Mã NV</th>
+                <th>Họ và tên</th>
+                <th>Phương thức</th>
+                <th className="col-num">Độ khớp</th>
+                <th className="col-num">Giờ vào</th>
+                <th className="col-num">Giờ ra</th>
+                <th>Trạng thái</th>
+              </tr>
+            </thead>
+            <tbody>
+              {(overview.recentRecords || []).map((r, idx) => <tr key={r.id}>
+                <td className="col-idx">{idx + 1}</td>
+                <td>{r.employee?.employee_code || `#${r.employee_id}`}</td>
+                <td><strong>{r.employee?.full_name || `NV #${r.employee_id}`}</strong></td>
+                <td>{methodLabel(r.check_in_method)}</td>
+                <td className="col-num">{r.check_in_confidence ? `${r.check_in_confidence}%` : '—'}</td>
+                <td className="col-num">{r.check_in_label || '—'}</td>
+                <td className="col-num">{r.check_out_label || '—'}</td>
+                <td>
+                  <Badge
+                    value={attendanceStatusLabel(r.status)}
+                    tone={r.status === 'present' ? 'success' : r.status === 'late' || r.status === 'late_and_early' ? 'warning' : 'neutral'}
+                  />
+                </td>
+              </tr>)}
+            </tbody>
+          </table>
+        </div> : <Empty title="Chưa có lượt chấm công hôm nay" detail="Hãy thử quét khuôn mặt, bảng tên QR hoặc vân tay ở phía trên." />}
       </section>
     </div>}
 
