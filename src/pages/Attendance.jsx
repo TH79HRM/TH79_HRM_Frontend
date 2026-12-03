@@ -469,6 +469,9 @@ export default function Attendance() {
             <h3>Thiết bị chấm công khuôn mặt</h3>
             <p>Quét khuôn mặt tự động nhận diện &amp; chấm công</p>
           </div>
+          <button type="button" className="btn ghost small" onClick={() => setOpenTodayLog(true)}>
+            <ClipboardList size={15} /> Nhật ký hôm nay ({allTodayRecords.length})
+          </button>
         </div>
         <div className="scanner-card-body">
           <BiometricScanner
