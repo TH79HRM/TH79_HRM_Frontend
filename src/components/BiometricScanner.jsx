@@ -77,7 +77,7 @@ export default function BiometricScanner({
         throw new Error('Trình duyệt không hỗ trợ truy cập Camera trực tiếp.');
       }
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: 'user', width: { ideal: 720 }, height: { ideal: 540 } },
+        video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } },
         audio: false
       });
       streamRef.current = stream;
@@ -170,10 +170,10 @@ export default function BiometricScanner({
         const centerX = (x + width / 2) / frameWidth;
         const centerY = (y + height / 2) / frameHeight;
         const widthRatio = width / frameWidth;
-        const inGuide = Math.abs(centerX - 0.5) <= 0.18
-          && Math.abs(centerY - 0.46) <= 0.24
+        const inGuide = Math.abs(centerX - 0.5) <= 0.22
+          && Math.abs(centerY - 0.48) <= 0.26
           && widthRatio >= 0.14
-          && widthRatio <= 0.62;
+          && widthRatio <= 0.78;
 
         if (!inGuide) {
           stableFaceFramesRef.current = 0;

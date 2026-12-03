@@ -132,23 +132,23 @@ export default function Attendance() {
   return <div className="attendance-page">
     <style>{`
       .attendance-page .attendance-scanner-card .camera-viewport{
-        min-height:460px !important;
-        height:clamp(460px, 60vh, 640px) !important;
+        min-height:480px !important;
+        height:clamp(480px, 64vh, 680px) !important;
       }
       .attendance-page .attendance-scanner-card .camera-viewport.compact{
-        min-height:360px !important;
-        height:clamp(360px, 46vh, 460px) !important;
+        min-height:400px !important;
+        height:clamp(400px, 52vh, 520px) !important;
       }
       .attendance-page .attendance-scanner-card .face-ring{
-        width:clamp(220px, 24vw, 300px) !important;
-        height:clamp(270px, 32vh, 360px) !important;
+        width:clamp(270px, 30vw, 390px) !important;
+        height:clamp(340px, 44vh, 480px) !important;
       }
       .attendance-page .attendance-scanner-card .qr-box{
-        width:240px !important;
-        height:240px !important;
+        width:260px !important;
+        height:260px !important;
       }
       .attendance-page .attendance-terminal-grid{
-        grid-template-columns:minmax(0, 1.55fr) minmax(300px, 0.75fr);
+        grid-template-columns:minmax(0, 1.7fr) minmax(290px, 0.7fr);
         align-items:stretch;
       }
       .attendance-page .attendance-feed-card{
@@ -157,7 +157,7 @@ export default function Attendance() {
       }
       .attendance-page .attendance-feed-list{
         flex:1;
-        max-height:640px;
+        max-height:680px;
       }
       .attendance-page .camera-standby svg{
         width:64px;
@@ -168,12 +168,12 @@ export default function Attendance() {
       }
       @media (max-width:680px){
         .attendance-page .attendance-scanner-card .camera-viewport{
-          min-height:380px !important;
-          height:clamp(380px, 52vh, 480px) !important;
+          min-height:420px !important;
+          height:clamp(420px, 56vh, 520px) !important;
         }
         .attendance-page .attendance-scanner-card .face-ring{
-          width:210px !important;
-          height:260px !important;
+          width:min(260px, 72%) !important;
+          height:min(330px, 76%) !important;
         }
       }
       .attendance-page .ts-card-actions{
@@ -628,7 +628,7 @@ function EnrollmentDialog({ emp, mode, canManage, onDone }) {
   const startCam = async () => {
     setError('');
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: 640, height: 480 } });
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } } });
       streamRef.current = stream;
       if (videoRef.current) {
         videoRef.current.srcObject = stream;
