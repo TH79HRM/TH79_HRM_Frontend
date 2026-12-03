@@ -5,12 +5,16 @@ import {Loading,PageHeader,StatCard,Badge,Modal,Empty} from '../components/ui';
 
 export default function Onboarding(){
   const [d,setD]=useState(null);
+  const [error,setError]=useState('');
   const [q,setQ]=useState('');
   const [selected,setSelected]=useState(null);
   const [busy,setBusy]=useState(false);
 
-  const load=()=>api('/onboarding').then(setD);
+  const load=()=>api('/onboarding')
+    .then(r=>{setError('');setD(r)})
+    .catch(err=>setError(err.message||'Không thể tải dữ liệu onboarding.'));
   useEffect(()=>{load()},[]);
+  if(error&&!d)return <section className="card" style={{padding:24}}><Empty title="Không thể tải onboarding" detail={error}/></section>;
   if(!d)return <Loading/>;
 
   const summary=d.summary||{};

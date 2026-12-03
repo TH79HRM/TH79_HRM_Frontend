@@ -5,9 +5,13 @@ import {Loading,PageHeader,Badge,Modal,Empty} from '../components/ui';
 import {fmtDate,money} from '../lib/format';import {useAuth} from '../hooks/useAuth';
 import {isValidDate,isValidNumber} from '../lib/validation';
 export default function Training(){
-  const {has}=useAuth(),[d,setD]=useState(null),[open,setOpen]=useState(false),[q,setQ]=useState(''),[status,setStatus]=useState('');
-  const load=()=>api('/talent/training').then(setD);useEffect(()=>{load()},[]);
+  const {has}=useAuth(),[d,setD]=useState(null),[open,setOpen]=useState(false),[q,setQ]=useState(''),[status,setStatus]=useState(''),[error,setError]=useState('');
+  const load=()=>api('/talent/training')
+    .then(r=>{setError('');setD(r)})
+    .catch(err=>setError(err.message||'Không thể tải danh sách đào tạo.'));
+  useEffect(()=>{load()},[]);
   const courses=useMemo(()=>!d?[]:(d.courses||[]).filter(c=>{const hay=`${c.course_code||''} ${c.course_name||''} ${c.provider||''}`.toLowerCase();return(!q||hay.includes(q.toLowerCase()))&&(!status||c.status===status)}),[d,q,status]);
+  if(error&&!d)return <section className="card" style={{padding:24}}><Empty title="Không thể tải đào tạo" detail={error}/></section>;
   if(!d)return <Loading/>;
   return <><PageHeader eyebrow="ĐÀO TẠO" title="Đào tạo nhân sự" subtitle="Theo dõi khóa đào tạo, thời gian, chi phí và số nhân sự tham gia." actions={has('training.manage')&&<button className="btn primary" onClick={()=>setOpen(true)}><Plus size={17}/> Thêm khóa học</button>}/>
   <section className="card filter-card page-filter-card"><div className="filters training-filters"><label className="search-box"><Search size={17}/><input value={q} onChange={e=>setQ(e.target.value)} placeholder="Mã khóa, tên khóa, đơn vị đào tạo..."/></label><select value={status} onChange={e=>setStatus(e.target.value)}><option value="">Tất cả trạng thái</option><option value="planned">Kế hoạch</option><option value="ongoing">Đang diễn ra</option><option value="completed">Hoàn tất</option><option value="cancelled">Đã hủy</option></select></div></section>

@@ -20,10 +20,16 @@ function greeting(){
 
 export default function Dashboard(){
   const [d,setD]=useState(null);
+  const [error,setError]=useState('');
   const nav=useNavigate();
   const {has,user}=useAuth();
 
-  useEffect(()=>{api('/dashboard').then(setD)},[]);
+  useEffect(()=>{
+    api('/dashboard')
+      .then(r=>{setError('');setD(r)})
+      .catch(err=>setError(err.message||'Không thể tải dữ liệu tổng quan.'));
+  },[]);
+  if(error)return <section className="card" style={{padding:24}}><Empty title="Không thể tải tổng quan" detail={error}/></section>;
   if(!d)return <Loading/>;
 
   const s=d.stats||{};

@@ -3,15 +3,19 @@ import {Bot,Sparkles,Send,X,UserRound,TriangleAlert} from 'lucide-react';
 import {api} from '../lib/api';
 import {useNavigate} from 'react-router-dom';
 import {entityId,entityKey,statusLabel} from '../lib/format';
+import {useAuth} from '../hooks/useAuth';
 
 const suggestions=['Hôm nay cần làm gì?','Tổng quan nhân sự','Nhân viên sắp hết thử việc','Bất thường dữ liệu'];
 
 export default function Copilot(){
+  const {has}=useAuth();
   const [open,setOpen]=useState(false);
   const [q,setQ]=useState('');
   const [messages,setMessages]=useState([{role:'bot',text:'Xin chào. Tôi là HRM Copilot. Bạn có thể tìm nhân viên hoặc hỏi tổng quan, cảnh báo và bất thường dữ liệu.'}]);
   const [busy,setBusy]=useState(false);
   const nav=useNavigate();
+
+  if(!has('dashboard.view')&&!has('employee.view'))return null;
 
   const ask=async value=>{
     const text=(value??q).trim();

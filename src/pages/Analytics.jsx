@@ -34,13 +34,17 @@ function formatAnomalyText(text){
 export default function Analytics(){
   const [d,setD]=useState(null);
   const [an,setAn]=useState(null);
+  const [error,setError]=useState('');
   const nav=useNavigate();
 
   useEffect(()=>{
-    api('/analytics').then(setD);
-    api('/analytics/anomalies').then(setAn);
+    api('/analytics')
+      .then(r=>{setError('');setD(r)})
+      .catch(err=>setError(err.message||'Không thể tải dữ liệu phân tích.'));
+    api('/analytics/anomalies').then(setAn).catch(()=>{});
   },[]);
 
+  if(error&&!d)return <section className="card" style={{padding:24}}><Empty title="Không thể tải People Analytics" detail={error}/></section>;
   if(!d)return <Loading/>;
 
   const anomalyItems=an?.items||[];

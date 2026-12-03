@@ -70,7 +70,12 @@ export default function Sidebar({mobileOpen,onMobileClose,onCommand,collapsed,on
     localStorage.setItem('th79_theme',dark?'dark':'light');
   },[dark]);
 
-  useEffect(()=>{api('/dashboard').then(r=>setAlerts(r.alerts||[])).catch(()=>{})},[]);
+  const canViewDashboard=has('dashboard.view');
+
+  useEffect(()=>{
+    if(!canViewDashboard){setAlerts([]);return;}
+    api('/dashboard').then(r=>setAlerts(r.alerts||[])).catch(()=>{});
+  },[canViewDashboard]);
 
   useEffect(()=>{
     const ready=()=>setCanInstall(Boolean(window.__TH79_PWA_INSTALL_PROMPT__));
@@ -124,7 +129,7 @@ export default function Sidebar({mobileOpen,onMobileClose,onCommand,collapsed,on
     window.alert('Để cài TH79 HRM trên máy tính, hãy mở bằng Chrome hoặc Microsoft Edge trên localhost/HTTPS, sau đó bấm lại biểu tượng tải xuống.');
   };
 
-  const doLogout=async()=>{await logout();nav('/login')};
+  const doLogout=async()=>{await logout();nav('/login',{replace:true})};
 
   const toggleGroup=id=>setCollapsedGroups(prev=>({...prev,[id]:!prev[id]}));
 

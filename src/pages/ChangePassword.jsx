@@ -60,9 +60,7 @@ export default function ChangePassword() {
         method: 'POST',
         body: JSON.stringify({ current_password, new_password })
       });
-      if (result.token) localStorage.setItem('th79_token', result.token);
       if (result.user) {
-        localStorage.setItem('th79_user', JSON.stringify(result.user));
         setUser(result.user);
       }
       setSuccess('Đổi mật khẩu thành công! Đang chuyển hướng...');

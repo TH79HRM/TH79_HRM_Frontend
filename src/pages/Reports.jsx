@@ -4,7 +4,14 @@ import {api,apiUrl} from '../lib/api';
 import {Loading,PageHeader,Empty} from '../components/ui';
 import {useNavigate} from 'react-router-dom';
 export default function Reports(){
-  const [d,setD]=useState(null),nav=useNavigate();useEffect(()=>{api('/analytics/reports').then(setD)},[]);if(!d)return <Loading/>;
+  const [d,setD]=useState(null),[error,setError]=useState(''),nav=useNavigate();
+  useEffect(()=>{
+    api('/analytics/reports')
+      .then(r=>{setError('');setD(r)})
+      .catch(err=>setError(err.message||'Không thể tải báo cáo nhân sự.'));
+  },[]);
+  if(error&&!d)return <section className="card" style={{padding:24}}><Empty title="Không thể tải báo cáo" detail={error}/></section>;
+  if(!d)return <Loading/>;
   const exportList=()=>{window.location.href=apiUrl('/employees/export/csv')};
   const branches=d.byBranch||[];
   const positions=(d.byPosition||[]).slice(0,10);

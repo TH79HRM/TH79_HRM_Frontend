@@ -8,13 +8,16 @@ import {isValidDate,isValidNumber} from '../lib/validation';
 
 export default function Contracts(){
   const {has}=useAuth();
-  const [d,setD]=useState(null),[types,setTypes]=useState([]),[open,setOpen]=useState(false),[q,setQ]=useState(''),[status,setStatus]=useState('');
-  const load=()=>Promise.all([api('/contracts'),api('/contracts/types')]).then(([a,b])=>{setD(a);setTypes(b.items||[])});
+  const [d,setD]=useState(null),[types,setTypes]=useState([]),[open,setOpen]=useState(false),[q,setQ]=useState(''),[status,setStatus]=useState(''),[error,setError]=useState('');
+  const load=()=>Promise.all([api('/contracts'),api('/contracts/types')])
+    .then(([a,b])=>{setError('');setD(a);setTypes(b.items||[])})
+    .catch(err=>setError(err.message||'Không thể tải danh sách hợp đồng.'));
   useEffect(()=>{load()},[]);
   const items=useMemo(()=>!d?[]:(d.items||[]).filter(c=>{
     const hay=`${c.employee?.full_name||''} ${c.employee?.employee_code||''} ${c.contract_no||''}`.toLowerCase();
     return (!q||hay.includes(q.toLowerCase()))&&(!status||c.status===status);
   }),[d,q,status]);
+  if(error&&!d)return <section className="card" style={{padding:24}}><Empty title="Không thể tải hợp đồng" detail={error}/></section>;
   if(!d)return <Loading/>;
   return <>
     <PageHeader eyebrow="HỢP ĐỒNG" title="Quản lý hợp đồng" subtitle="Theo dõi loại hợp đồng, thời hạn, mức lương và trạng thái hiệu lực." actions={has('contract.manage')&&<button className="btn primary" onClick={()=>setOpen(true)}><FileSignature size={17}/> Thêm hợp đồng</button>}/>

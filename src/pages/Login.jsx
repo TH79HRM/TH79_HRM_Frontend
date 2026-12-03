@@ -1,17 +1,19 @@
 import {useState} from 'react';
-import {Navigate,useNavigate} from 'react-router-dom';
+import {Navigate,useNavigate,useSearchParams} from 'react-router-dom';
 import {ArrowRight,Eye,EyeOff,ShieldCheck,Database,FileCheck2,User,LockKeyhole,Shield,Users,FileSignature} from 'lucide-react';
 import {useAuth} from '../hooks/useAuth';
 
 export default function Login(){
   const {user,login}=useAuth();
   const nav=useNavigate();
+  const [searchParams]=useSearchParams();
+  const idleNotice=searchParams.get('reason')==='idle';
   const [form,setForm]=useState({login:'admin',password:''});
   const [show,setShow]=useState(false);
   const [error,setError]=useState('');
   const [busy,setBusy]=useState(false);
 
-  if(user)return <Navigate to="/"/>;
+  if(user)return <Navigate to="/" replace/>;
 
   const submit=async e=>{
     e.preventDefault();
@@ -19,7 +21,7 @@ export default function Login(){
     const cleanPassword=String(form.password||'').trim();
     setForm({login:cleanLogin,password:cleanPassword});
     setBusy(true);setError('');
-    try{await login(cleanLogin,cleanPassword);nav('/')}catch(err){setError(err.message)}finally{setBusy(false)}
+    try{await login(cleanLogin,cleanPassword);nav('/',{replace:true})}catch(err){setError(err.message)}finally{setBusy(false)}
   };
 
   return <div className="login-shell">
@@ -48,6 +50,7 @@ export default function Login(){
           <h2>Đăng nhập</h2>
           <p>Sử dụng tài khoản được cấp để truy cập hệ thống.</p>
         </div>
+        {idleNotice&&!error&&<div className="alert" role="status" style={{padding:'10px 12px',borderRadius:10,background:'var(--amber-soft,#fff7e6)',border:'1px solid color-mix(in srgb,var(--amber,#f0a52b) 35%,transparent)',color:'#9a6000',fontSize:13,marginBottom:13}}><span>Phiên đăng nhập đã hết hạn do không hoạt động trong 30 phút. Vui lòng đăng nhập lại.</span></div>}
         {error&&<div className="alert danger"><span>{error}</span></div>}
         <div className="form-stack">
           <label className="field"><span>Tài khoản hoặc email</span><div className="input-icon"><User/><input value={form.login} onChange={e=>setForm({...form,login:e.target.value})} onBlur={e=>setForm(f=>({...f,login:e.target.value.trim()}))} placeholder="admin" autoComplete="username" autoFocus/></div></label>

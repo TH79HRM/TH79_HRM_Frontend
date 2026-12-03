@@ -4,7 +4,7 @@ import {
   Search,UserRound,AlertTriangle,Save,KeyRound,X,UploadCloud,Download,Copy,CheckCircle2
 } from 'lucide-react';
 import {api} from '../lib/api';
-import {Loading,PageHeader,Modal} from '../components/ui';
+import {Empty,Loading,PageHeader,Modal} from '../components/ui';
 import {useAuth} from '../hooks/useAuth';
 import {useNavigate,useSearchParams} from 'react-router-dom';
 
@@ -13,7 +13,7 @@ export default function System(){
   const nav=useNavigate();
   const [searchParams]=useSearchParams();
   const [org,setOrg]=useState(null),[users,setUsers]=useState(null),[roles,setRoles]=useState(null),[activity,setActivity]=useState(null);
-  const [tab,setTab]=useState(searchParams.get('tab')||'overview'),[open,setOpen]=useState(null),[feedback,setFeedback]=useState(null);
+  const [tab,setTab]=useState(searchParams.get('tab')||'overview'),[open,setOpen]=useState(null),[feedback,setFeedback]=useState(null),[error,setError]=useState('');
 
   useEffect(()=>{
     const qTab=searchParams.get('tab');
@@ -21,10 +21,21 @@ export default function System(){
   },[searchParams]);
 
   const load=()=>{
-    has('organization.view')&&api('/system/organization').then(setOrg);
-    has('user.view')&&api('/system/users').then(setUsers);
-    has('role.view')&&api('/system/roles').then(setRoles);
-    has('audit.view')&&api('/activity?limit=10').then(setActivity).catch(()=>{});
+    setError('');
+    const tasks=[];
+    if(has('organization.view'))tasks.push(api('/system/organization').then(setOrg));
+    if(has('user.view'))tasks.push(api('/system/users').then(setUsers));
+    if(has('role.view'))tasks.push(api('/system/roles').then(setRoles));
+    if(has('audit.view'))tasks.push(api('/activity?limit=10').then(setActivity));
+    if(!tasks.length){
+      setError('Tài khoản chưa được cấp quyền truy cập cấu hình hệ thống.');
+      return;
+    }
+    Promise.allSettled(tasks).then(results=>{
+      if(results.every(r=>r.status==='rejected')){
+        setError(results[0]?.reason?.message||'Không thể tải cấu hình hệ thống.');
+      }
+    });
   };
 
   useEffect(()=>{load()},[]);
@@ -40,6 +51,7 @@ export default function System(){
     load();
   };
 
+  if(error&&!org&&!users&&!roles&&!activity)return <section className="card" style={{padding:24}}><Empty title="Không thể tải hệ thống" detail={error}/></section>;
   if(!org&&!users&&!roles&&!activity)return <Loading/>;
 
   return <>

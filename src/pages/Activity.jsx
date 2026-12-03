@@ -6,13 +6,18 @@ import {useAuth} from '../hooks/useAuth';
 
 export default function Activity(){
   const {user}=useAuth();
-  const [d,setD]=useState(null),[q,setQ]=useState(''),[module,setModule]=useState(''),[action,setAction]=useState(''),[from,setFrom]=useState(''),[to,setTo]=useState('');
-  useEffect(()=>{api('/activity').then(setD)},[]);
+  const [d,setD]=useState(null),[error,setError]=useState(''),[q,setQ]=useState(''),[module,setModule]=useState(''),[action,setAction]=useState(''),[from,setFrom]=useState(''),[to,setTo]=useState('');
+  useEffect(()=>{
+    api('/activity')
+      .then(r=>{setError('');setD(r)})
+      .catch(err=>setError(err.message||'Không thể tải lịch sử hoạt động.'));
+  },[]);
   const items=useMemo(()=>!d?[]:(d.items||[]).filter(x=>{
     const hay=`${x.description||''} ${x.user_name||''} ${x.module||''} ${x.action||''} ${x.request_url||''}`.toLowerCase();
     const dt=x.created_at?new Date(x.created_at):null;
     return(!q||hay.includes(q.toLowerCase()))&&(!module||x.module===module)&&(!action||x.action===action)&&(!from||!dt||dt>=new Date(`${from}T00:00:00`))&&(!to||!dt||dt<=new Date(`${to}T23:59:59`));
   }),[d,q,module,action,from,to]);
+  if(error&&!d)return <section className="card" style={{padding:24}}><Empty title="Không thể tải lịch sử hoạt động" detail={error}/></section>;
   if(!d)return <Loading/>;
   const modules=[...new Set((d.items||[]).map(x=>x.module).filter(Boolean))].sort();
   const actions=[...new Set((d.items||[]).map(x=>x.action).filter(Boolean))].sort();

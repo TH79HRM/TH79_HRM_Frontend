@@ -1,5 +1,5 @@
 import {useEffect, useState} from 'react';
-import {Navigate, Outlet, useLocation} from 'react-router-dom';
+import {Navigate, Outlet, useLocation, useNavigate} from 'react-router-dom';
 import Sidebar from './Sidebar';
 import Header from './Header';
 import CommandPalette from './CommandPalette';
@@ -33,11 +33,24 @@ function resolveMobileTitle(pathname){
 }
 
 export default function AppLayout(){
-  const {user,loading}=useAuth();
+  const {user,loading,verifySession}=useAuth();
   const location=useLocation();
+  const nav=useNavigate();
   const [commandOpen,setCommandOpen]=useState(false);
   const [mobileNavOpen,setMobileNavOpen]=useState(false);
   const [subnavCollapsed,setSubnavCollapsed]=useState(()=>localStorage.getItem('th79_subnav_collapsed')==='1');
+
+  useEffect(()=>{
+    const onPageShow=event=>{
+      if(event.persisted){
+        verifySession().then(ok=>{
+          if(!ok)nav('/login',{replace:true});
+        });
+      }
+    };
+    window.addEventListener('pageshow',onPageShow);
+    return()=>window.removeEventListener('pageshow',onPageShow);
+  },[verifySession,nav]);
 
   const toggleSubnav=()=>{
     setSubnavCollapsed(prev=>{

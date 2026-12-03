@@ -1,7 +1,8 @@
 import { lazy, Suspense } from 'react';
-import { Routes, Route } from 'react-router-dom';
+import { Link, Navigate, Routes, Route } from 'react-router-dom';
 import AppLayout from './components/AppLayout';
-import { Loading } from './components/ui';
+import { Empty, Loading } from './components/ui';
+import { useAuth } from './hooks/useAuth';
 
 const Login = lazy(() => import('./pages/Login'));
 const Dashboard = lazy(() => import('./pages/Dashboard'));
@@ -26,6 +27,33 @@ const Kiosk = lazy(() => import('./pages/Kiosk'));
 const ChangePassword = lazy(() => import('./pages/ChangePassword'));
 const NotFound = lazy(() => import('./pages/NotFound'));
 
+function RequirePerm({ perm, anyOf, redirectTo = null, children }) {
+  const { has, user } = useAuth();
+  const allowed = perm
+    ? has(perm)
+    : Array.isArray(anyOf)
+      ? anyOf.some(p => has(p))
+      : true;
+
+  if (allowed) return children;
+  if (redirectTo) return <Navigate to={redirectTo} replace />;
+
+  const fallbackPath = user?.employee_id || !has('dashboard.view') ? '/me' : '/';
+  const fallbackLabel = fallbackPath === '/me' ? 'Về cổng cá nhân' : 'Về tổng quan';
+
+  return (
+    <div className="card" style={{ maxWidth: 560, margin: '48px auto', padding: 24 }}>
+      <Empty
+        title="Không có quyền truy cập"
+        detail="Tài khoản của bạn chưa được cấp quyền truy cập trang này."
+      />
+      <div style={{ display: 'flex', justifyContent: 'center', marginTop: 16 }}>
+        <Link className="btn primary" to={fallbackPath}>{fallbackLabel}</Link>
+      </div>
+    </div>
+  );
+}
+
 export default function App() {
   return (
     <Suspense fallback={<Loading />}>
@@ -33,25 +61,25 @@ export default function App() {
         <Route path="/login" element={<Login />} />
         <Route path="/kiosk" element={<Kiosk />} />
         <Route element={<AppLayout />}>
-          <Route index element={<Dashboard />} />
-          <Route path="employees" element={<Employees />} />
-          <Route path="employees/new" element={<EmployeeForm />} />
-          <Route path="employees/import" element={<EmployeeImport />} />
+          <Route index element={<RequirePerm perm="dashboard.view" redirectTo="/me"><Dashboard /></RequirePerm>} />
+          <Route path="employees" element={<RequirePerm perm="employee.view"><Employees /></RequirePerm>} />
+          <Route path="employees/new" element={<RequirePerm perm="employee.create"><EmployeeForm /></RequirePerm>} />
+          <Route path="employees/import" element={<RequirePerm perm="employee.import"><EmployeeImport /></RequirePerm>} />
           <Route path="employees/:id" element={<EmployeeDetail />} />
-          <Route path="employees/:id/edit" element={<EmployeeForm />} />
-          <Route path="onboarding" element={<Onboarding />} />
-          <Route path="contracts" element={<Contracts />} />
-          <Route path="attendance" element={<Attendance />} />
-          <Route path="leave" element={<Leave />} />
-          <Route path="payroll" element={<Payroll />} />
-          <Route path="recruitment" element={<Recruitment />} />
-          <Route path="training" element={<Training />} />
-          <Route path="analytics" element={<Analytics />} />
-          <Route path="reports" element={<Reports />} />
-          <Route path="activity" element={<Activity />} />
-          <Route path="system" element={<System />} />
+          <Route path="employees/:id/edit" element={<RequirePerm perm="employee.update"><EmployeeForm /></RequirePerm>} />
+          <Route path="onboarding" element={<RequirePerm perm="employee.view"><Onboarding /></RequirePerm>} />
+          <Route path="contracts" element={<RequirePerm perm="contract.view"><Contracts /></RequirePerm>} />
+          <Route path="attendance" element={<RequirePerm perm="attendance.view"><Attendance /></RequirePerm>} />
+          <Route path="leave" element={<RequirePerm perm="attendance.view"><Leave /></RequirePerm>} />
+          <Route path="payroll" element={<RequirePerm perm="payroll.view"><Payroll /></RequirePerm>} />
+          <Route path="recruitment" element={<RequirePerm perm="recruitment.view"><Recruitment /></RequirePerm>} />
+          <Route path="training" element={<RequirePerm perm="training.view"><Training /></RequirePerm>} />
+          <Route path="analytics" element={<RequirePerm perm="report.view"><Analytics /></RequirePerm>} />
+          <Route path="reports" element={<RequirePerm perm="report.view"><Reports /></RequirePerm>} />
+          <Route path="activity" element={<RequirePerm perm="audit.view"><Activity /></RequirePerm>} />
+          <Route path="system" element={<RequirePerm anyOf={['organization.view', 'user.view', 'role.view', 'audit.view']}><System /></RequirePerm>} />
           <Route path="me" element={<SelfService />} />
-          <Route path="self-service/requests" element={<Requests />} />
+          <Route path="self-service/requests" element={<RequirePerm perm="employee.update"><Requests /></RequirePerm>} />
           <Route path="change-password" element={<ChangePassword />} />
           <Route path="*" element={<NotFound />} />
         </Route>

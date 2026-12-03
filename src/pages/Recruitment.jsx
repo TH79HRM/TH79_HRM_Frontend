@@ -7,10 +7,14 @@ import {useAuth} from '../hooks/useAuth';
 import {isValidDate,isValidNumber} from '../lib/validation';
 
 export default function Recruitment(){
-  const {has}=useAuth(),[d,setD]=useState(null),[look,setLook]=useState({branches:[],departments:[],positions:[]}),[open,setOpen]=useState(false),[q,setQ]=useState(''),[branch,setBranch]=useState(''),[status,setStatus]=useState('');
-  const load=()=>Promise.all([api('/talent/recruitment'),api('/employees/lookups')]).then(([a,b])=>{setD(a);setLook(b)});useEffect(()=>{load()},[]);
+  const {has}=useAuth(),[d,setD]=useState(null),[look,setLook]=useState({branches:[],departments:[],positions:[]}),[open,setOpen]=useState(false),[q,setQ]=useState(''),[branch,setBranch]=useState(''),[status,setStatus]=useState(''),[error,setError]=useState('');
+  const load=()=>Promise.all([api('/talent/recruitment'),api('/employees/lookups')])
+    .then(([a,b])=>{setError('');setD(a);setLook(b)})
+    .catch(err=>setError(err.message||'Không thể tải dữ liệu tuyển dụng.'));
+  useEffect(()=>{load()},[]);
   const bm=new Map((look.branches||[]).map(x=>[Number(x.id),x.branch_name]));
   const jobs=useMemo(()=>!d?[]:(d.jobs||[]).filter(j=>{const hay=`${j.job_code||''} ${j.job_title||''}`.toLowerCase();return(!q||hay.includes(q.toLowerCase()))&&(!branch||Number(j.branch_id)===Number(branch))&&(!status||j.status===status)}),[d,q,branch,status]);
+  if(error&&!d)return <section className="card" style={{padding:24}}><Empty title="Không thể tải tuyển dụng" detail={error}/></section>;
   if(!d)return <Loading/>;
   return <>
     <PageHeader eyebrow="TUYỂN DỤNG" title="Tuyển dụng" subtitle="Quản lý nhu cầu tuyển dụng và số lượng hồ sơ ứng viên." actions={has('recruitment.manage')&&<button className="btn primary" onClick={()=>setOpen(true)}><BriefcaseBusiness size={17}/> Tạo vị trí tuyển dụng</button>}/>

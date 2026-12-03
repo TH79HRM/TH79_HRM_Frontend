@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, Navigate } from 'react-router-dom';
 import { ArrowLeft, Clock3, ShieldCheck } from 'lucide-react';
 import { api } from '../lib/api';
 import { Badge, Empty, Loading } from '../components/ui';
@@ -9,8 +9,8 @@ import BiometricScanner from '../components/BiometricScanner';
 import { attendanceStatusLabel, methodLabel } from '../lib/biometrics';
 
 export default function Kiosk() {
-  const { has, loading } = useAuth();
-  const canManage = has('attendance.manage');
+  const { user, has, loading } = useAuth();
+  const canManage = Boolean(user) && has('attendance.manage');
   const [now, setNow] = useState(new Date());
   const [overview, setOverview] = useState({ shifts: [], recentRecords: [], stats: {} });
   const [biometrics, setBiometrics] = useState([]);
@@ -31,6 +31,7 @@ export default function Kiosk() {
   }, [canManage]);
 
   if (loading) return <Loading />;
+  if (!user) return <Navigate to="/login" replace />;
   if (!canManage) {
     return <div className="kiosk-shell">
       <div className="card" style={{ maxWidth: 520, margin: '80px auto', padding: 24 }}>
