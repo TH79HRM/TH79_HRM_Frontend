@@ -2,7 +2,7 @@ import {useEffect,useState} from 'react';
 import {Link,useNavigate} from 'react-router-dom';
 import {
   Users,Clock3,Files,Inbox,ChevronRight,
-  Building2,CircleCheck,Search,Plus,ArrowRight,AlertTriangle,
+  Building2,CircleCheck,Plus,ArrowRight,AlertTriangle,
   WalletCards,FileText,UserCheck
 } from 'lucide-react';
 import {api} from '../lib/api';
@@ -42,16 +42,7 @@ export default function Dashboard(){
     <PageHeader
       title={`${greeting()}, ${displayName}`}
       subtitle={`Tổng quan nhân sự · ${today}`}
-      actions={<>
-        <button
-          type="button"
-          className="btn ghost"
-          onClick={()=>window.dispatchEvent(new KeyboardEvent('keydown',{key:'k',ctrlKey:true}))}
-        >
-          <Search size={15}/> Tìm nhanh (Ctrl K)
-        </button>
-        {has('employee.create')&&<Link className="btn primary" to="/employees/new"><Plus size={16}/> Thêm nhân viên</Link>}
-      </>}
+      actions={has('employee.create')?<Link className="btn primary" to="/employees/new"><Plus size={16}/> Thêm nhân viên</Link>:null}
     />
 
     <div className="stats-grid four dash-kpis">

@@ -26,7 +26,7 @@ export default function EmployeeForm(){
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
   const [toast,setToast]=useState(null);
-  const [tab,setTab]=useState('personal');
+  const [tab,setTab]=useState('work');
   const [openAcc,setOpenAcc]=useState({personal:true,bank:false,docs:false});
 
   useEffect(()=>{
@@ -92,7 +92,21 @@ export default function EmployeeForm(){
   const submit=async e=>{
     e.preventDefault();
     const validationError=validateEmployeeForm(form,has('payroll.manage'));
-    if(validationError){setError(validationError);return}
+    if(validationError){
+      setError(validationError);
+      if(/Họ và tên|Email|Số điện thoại|CMND\/CCCD|Số BHXH|Ngày sinh/.test(validationError)){
+        setTab('personal');
+        setOpenAcc(prev=>({...prev,personal:true}));
+      }else if(/ngân hàng|phụ thuộc/.test(validationError)){
+        setTab('personal');
+        setOpenAcc(prev=>({...prev,bank:true}));
+      }else if(/lương|phụ cấp/i.test(validationError)&&has('payroll.manage')){
+        setTab('salary');
+      }else if(/Mã nhân viên|nhận việc|thử việc/.test(validationError)){
+        setTab('work');
+      }
+      return;
+    }
     setBusy(true);setError('');
     try{
       let employeeId=id;
@@ -126,10 +140,40 @@ export default function EmployeeForm(){
       <div className="emp-sheet-actions"/>
     </div>
 
-    <div className="emp-seg-tabs" role="tablist">
-      <button type="button" className={tab==='work'?'active':''} onClick={()=>setTab('work')}>Thông tin làm việc</button>
-      <button type="button" className={tab==='personal'?'active':''} onClick={()=>setTab('personal')}>Thông tin nhân viên</button>
-      {has('payroll.manage')&&<button type="button" className={tab==='salary'?'active':''} onClick={()=>setTab('salary')}>Lương &amp; Phụ cấp</button>}
+    <div
+      className="emp-seg-tabs"
+      role="tablist"
+      aria-label="Phân mục hồ sơ nhân viên"
+      style={{
+        display:'inline-flex',alignItems:'center',justifyContent:'flex-start',
+        flexWrap:'nowrap',maxWidth:'100%',overflowX:'auto',gap:4,padding:4,
+        borderRadius:12,background:'var(--surface2)',border:'1px solid var(--border)',margin:'0 auto'
+      }}
+    >
+      {[
+        ['work','Thông tin làm việc'],
+        ['personal','Thông tin nhân viên'],
+        ...(has('payroll.manage')?[['salary','Lương & Phụ cấp']]:[])
+      ].map(([key,label])=>{
+        const active=tab===key;
+        return <button
+          key={key}
+          type="button"
+          role="tab"
+          aria-selected={active}
+          className={active?'active':''}
+          style={{
+            minHeight:38,padding:'0 18px',borderRadius:8,
+            border:`1px solid ${active?'var(--border)':'transparent'}`,
+            background:active?'var(--surface)':'transparent',
+            color:active?'var(--primary)':'var(--muted)',
+            fontWeight:active?700:600,fontSize:13,
+            whiteSpace:'nowrap',flexShrink:0,
+            boxShadow:active?'0 1px 3px rgba(15,23,42,.08)':'none'
+          }}
+          onClick={()=>setTab(key)}
+        >{label}</button>;
+      })}
     </div>
 
     <form className="emp-sheet-body card" onSubmit={submit}>

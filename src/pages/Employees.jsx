@@ -1,6 +1,6 @@
-import {useEffect,useMemo,useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
 import {Link,useNavigate,useSearchParams} from 'react-router-dom';
-import {Plus,Search,Upload,Download,FileSpreadsheet,Eye,Pencil,FolderOpen,Trash2,AlertTriangle,UsersRound} from 'lucide-react';
+import {Plus,Search,Upload,Download,FileSpreadsheet,Eye,Pencil,FolderOpen,Trash2,AlertTriangle,UsersRound,MoreHorizontal,ChevronDown} from 'lucide-react';
 import {api,qs} from '../lib/api';
 import {Loading,PageHeader,Badge,Empty,Modal,Toast} from '../components/ui';
 import {useAuth} from '../hooks/useAuth';
@@ -19,6 +19,8 @@ export default function Employees(){
   const [deleteText,setDeleteText]=useState('');
   const [busyDelete,setBusyDelete]=useState(false);
   const [toast,setToast]=useState(null);
+  const [menuOpen,setMenuOpen]=useState(false);
+  const menuRef=useRef(null);
   const [f,setF]=useState({
     q:params.get('q')||'',status:params.get('status')||'',branch_id:params.get('branch_id')||'',department_id:params.get('department_id')||'',position_id:params.get('position_id')||'',doc:params.get('doc')||'',page:1,limit:20
   });
@@ -31,6 +33,14 @@ export default function Employees(){
     return()=>{active=false;ctrl.abort();clearTimeout(t)};
   },[f,reload]);
   useEffect(()=>{if(!toast)return;const t=setTimeout(()=>setToast(null),3600);return()=>clearTimeout(t)},[toast]);
+  useEffect(()=>{
+    if(!menuOpen)return;
+    const onDown=e=>{if(menuRef.current&&!menuRef.current.contains(e.target))setMenuOpen(false)};
+    const onKey=e=>{if(e.key==='Escape')setMenuOpen(false)};
+    document.addEventListener('mousedown',onDown);
+    document.addEventListener('keydown',onKey);
+    return()=>{document.removeEventListener('mousedown',onDown);document.removeEventListener('keydown',onKey)};
+  },[menuOpen]);
 
   const notify=(message,tone='success')=>setToast({message,tone,key:Date.now()});
   const downloadBlob=async(path,name)=>{try{const blob=await api(path);const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();URL.revokeObjectURL(a.href)}catch(e){setError(e.message);notify(e.message,'error')}};
@@ -63,11 +73,71 @@ export default function Employees(){
   return <>
     {toast&&<Toast key={toast.key} message={toast.message} tone={toast.tone} onClose={()=>setToast(null)}/>}    
     <PageHeader eyebrow="NHÂN SỰ" title="Danh sách nhân sự" subtitle="Quản lý hồ sơ, ngày nhận việc, hợp đồng thử việc và giấy tờ nhân viên." actions={<>
-      <button className="btn ghost" onClick={()=>downloadBlob('/employees/export/csv','TH79_NhanSu.csv')}><Download/> Xuất CSV</button>
-      {has('employee.import')&&<button className="btn ghost" onClick={()=>downloadBlob('/employees/import/template','TH79_Mau_NhanSu.xlsx')}><FileSpreadsheet/> Tải mẫu Excel</button>}
-      {has('employee.import')&&<Link className="btn ghost excel-action" to="/employees/import"><Upload/> Cập nhật bằng Excel</Link>}
-      {has('employee.delete')&&user?.isSuperAdmin&&<button className="btn danger" onClick={()=>{setDeleteText('');setDeleteDialog({mode:'all'})}}><Trash2/> Xóa tất cả</button>}
-      {has('employee.create')&&<Link className="btn primary" to="/employees/new"><Plus/> Thêm nhân viên mới</Link>}
+      <div ref={menuRef} className="emp-more-menu" style={{position:'relative',gridColumn:'1 / -1'}}>
+        <button
+          type="button"
+          className="btn ghost"
+          style={{width:'100%',whiteSpace:'nowrap'}}
+          aria-haspopup="menu"
+          aria-expanded={menuOpen}
+          onClick={()=>setMenuOpen(o=>!o)}
+        >
+          <MoreHorizontal size={16}/> Thao tác khác <ChevronDown size={15}/>
+        </button>
+        {menuOpen&&<div
+          role="menu"
+          style={{
+            position:'absolute',right:0,top:'calc(100% + 6px)',minWidth:224,maxWidth:'calc(100vw - 24px)',
+            background:'var(--surface)',border:'1px solid var(--border)',borderRadius:12,padding:6,
+            boxShadow:'0 16px 40px rgba(15,23,42,.14)',zIndex:50,display:'flex',flexDirection:'column',gap:2
+          }}
+        >
+          <button
+            type="button"
+            role="menuitem"
+            style={{display:'flex',alignItems:'center',gap:10,width:'100%',minHeight:40,padding:'0 12px',border:0,borderRadius:8,background:'transparent',color:'var(--text)',fontSize:13.5,fontWeight:600,textAlign:'left',whiteSpace:'nowrap'}}
+            onMouseEnter={e=>{e.currentTarget.style.background='var(--surface2)'}}
+            onMouseLeave={e=>{e.currentTarget.style.background='transparent'}}
+            onClick={()=>{setMenuOpen(false);downloadBlob('/employees/export/csv','TH79_NhanSu.csv')}}
+          >
+            <Download size={16}/> Xuất CSV
+          </button>
+          {has('employee.import')&&<button
+            type="button"
+            role="menuitem"
+            style={{display:'flex',alignItems:'center',gap:10,width:'100%',minHeight:40,padding:'0 12px',border:0,borderRadius:8,background:'transparent',color:'var(--text)',fontSize:13.5,fontWeight:600,textAlign:'left',whiteSpace:'nowrap'}}
+            onMouseEnter={e=>{e.currentTarget.style.background='var(--surface2)'}}
+            onMouseLeave={e=>{e.currentTarget.style.background='transparent'}}
+            onClick={()=>{setMenuOpen(false);downloadBlob('/employees/import/template','TH79_Mau_NhanSu.xlsx')}}
+          >
+            <FileSpreadsheet size={16}/> Tải mẫu Excel
+          </button>}
+          {has('employee.import')&&<Link
+            role="menuitem"
+            to="/employees/import"
+            style={{display:'flex',alignItems:'center',gap:10,width:'100%',minHeight:40,padding:'0 12px',borderRadius:8,color:'#12855e',fontSize:13.5,fontWeight:600,whiteSpace:'nowrap'}}
+            onMouseEnter={e=>{e.currentTarget.style.background='var(--surface2)'}}
+            onMouseLeave={e=>{e.currentTarget.style.background='transparent'}}
+            onClick={()=>setMenuOpen(false)}
+          >
+            <Upload size={16}/> Cập nhật bằng Excel
+          </Link>}
+          {has('employee.delete')&&user?.isSuperAdmin&&<>
+            <div style={{height:1,background:'var(--border)',margin:'4px 6px'}}/>
+            <button
+              type="button"
+              role="menuitem"
+              style={{display:'flex',alignItems:'center',gap:10,width:'100%',minHeight:40,padding:'0 12px',border:0,borderRadius:8,background:'transparent',color:'#d74358',fontSize:13.5,fontWeight:600,textAlign:'left',whiteSpace:'nowrap'}}
+              onMouseEnter={e=>{e.currentTarget.style.background='#fff5f6'}}
+              onMouseLeave={e=>{e.currentTarget.style.background='transparent'}}
+              onClick={()=>{setMenuOpen(false);setDeleteText('');setDeleteDialog({mode:'all'})}}
+            >
+              <Trash2 size={16}/> Xóa tất cả
+            </button>
+          </>}
+        </div>}
+      </div>
+      {has('employee.create')&&<Link className="btn primary" style={{whiteSpace:'nowrap'}} to="/employees/new"><Plus size={16}/> Thêm nhân viên mới</Link>}
     </>}/>
 
     {error&&<div className="form-error" style={{marginBottom:16}}>{error}</div>}
@@ -79,7 +149,7 @@ export default function Employees(){
             <Search/>
             <input value={f.q} onChange={e=>setF({...f,q:e.target.value,page:1})} placeholder="Tìm nhanh theo tên nhân viên, mã NV, CCCD, số điện thoại..."/>
           </label>
-          <div className="employee-quick-pills" role="group" aria-label="Lọc nhanh trạng thái">
+          <div className="employee-quick-pills status-tabs filter-tabs" role="group" aria-label="Lọc nhanh trạng thái" style={{maxWidth:'100%',flexWrap:'nowrap',overflowX:'auto'}}>
             {[
               ['','Tất cả'],
               ['active','Chính thức'],
@@ -89,12 +159,14 @@ export default function Employees(){
               key={val||'all'}
               type="button"
               className={`emp-pill ${f.status===val?'active':''}`}
+              style={{whiteSpace:'nowrap',flexShrink:0,minHeight:32,display:'inline-flex',alignItems:'center'}}
               onClick={()=>setF({...f,status:val,page:1})}
             >{lbl}</button>)}
           </div>
           {(f.q||f.branch_id||f.department_id||f.position_id||f.status||f.doc)&&<button
             type="button"
             className="btn ghost small"
+            style={{minHeight:40,whiteSpace:'nowrap'}}
             onClick={()=>setF({q:'',status:'',branch_id:'',department_id:'',position_id:'',doc:'',page:1,limit:20})}
           >Xóa lọc</button>}
         </div>
@@ -106,9 +178,9 @@ export default function Employees(){
         </div>
       </div>
 
-      <div className="card-head employee-table-head"><div><h3>Nhân viên</h3><p>{data.total} hồ sơ phù hợp</p></div><span className="internal-data"><FolderOpen/> Dữ liệu nội bộ</span></div>
+      <div className="card-head employee-table-head"><div><h3>Nhân viên</h3><p>{data.total} hồ sơ phù hợp</p></div></div>
 
-      {has('employee.delete')&&selected.size>0&&<div className="bulk-action-bar"><span><UsersRound/> Đã chọn <strong>{selected.size}</strong> nhân viên</span><div><button className="btn ghost small" onClick={()=>setSelected(new Set())}>Bỏ chọn</button><button className="btn danger small" onClick={()=>setDeleteDialog({mode:'bulk'})}><Trash2/> Xóa đã chọn</button></div></div>}
+      {has('employee.delete')&&selected.size>0&&<div className="bulk-action-bar"><span><UsersRound/> Đã chọn <strong>{selected.size}</strong> nhân viên</span><div><button type="button" className="btn ghost small" onClick={()=>setSelected(new Set())}>Bỏ chọn</button><button type="button" className="btn danger small" onClick={()=>setDeleteDialog({mode:'bulk'})}><Trash2/> Xóa đã chọn</button></div></div>}
 
       <div className="table-wrap">
         <table className="employee-table employee-table-selectable">

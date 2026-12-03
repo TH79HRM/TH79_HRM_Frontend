@@ -47,11 +47,27 @@ export default function System(){
 
     {feedback&&<div className={`system-feedback ${feedback.type||'success'}`}><span>{feedback.message}</span><button onClick={()=>setFeedback(null)} aria-label="Đóng"><X/></button></div>}
 
-    <div className="system-cards system-overview-cards">
-      {org&&<button className={tab==='org'?'active':''} onClick={()=>setTab('org')}><span className="stat-icon blue"><Building2/></span><span><strong>Cơ cấu tổ chức</strong><small>Chi nhánh, phòng ban và chức vụ.<br/>{org.branches.length} chi nhánh · {org.departments.length} phòng ban · {org.positions.length} chức vụ</small></span><ArrowUpRight/></button>}
-      {users&&<button className={tab==='users'?'active':''} onClick={()=>setTab('users')}><span className="stat-icon purple"><Users/></span><span><strong>Tài khoản đăng nhập</strong><small>Tạo, sửa, khóa, liên kết nhân viên và cấp quyền.<br/>{users.items.length} tài khoản đang quản lý</small></span><ArrowUpRight/></button>}
-      {roles&&<button className={tab==='roles'?'active':''} onClick={()=>setTab('roles')}><span className="stat-icon green"><ShieldCheck/></span><span><strong>Vai trò & phân quyền</strong><small>Phân quyền chi tiết theo từng module.<br/>{roles.roles.length} vai trò trong hệ thống</small></span><ArrowUpRight/></button>}
-      {has('audit.view')&&<button onClick={()=>nav('/activity')}><span className="stat-icon amber"><History/></span><span><strong>Lịch sử hoạt động</strong><small>Kiểm soát đăng nhập và dữ liệu đã chỉnh sửa.<br/>Audit log & phiên truy cập</small></span><ArrowUpRight/></button>}
+    <div className="system-cards system-overview-cards" style={{alignItems:'stretch'}}>
+      {org&&<button type="button" className={tab==='org'?'active':''} style={{position:'relative',alignItems:'flex-start',paddingRight:44}} onClick={()=>setTab('org')}>
+        <span className="stat-icon blue" style={{flexShrink:0}}><Building2/></span>
+        <span style={{flex:1,minWidth:0}}><strong>Cơ cấu tổ chức</strong><small>Chi nhánh, phòng ban và chức vụ.<br/>{org.branches.length} chi nhánh · {org.departments.length} phòng ban · {org.positions.length} chức vụ</small></span>
+        <span aria-hidden="true" style={{position:'absolute',top:14,right:14,width:24,height:24,display:'grid',placeItems:'center',color:'var(--muted)'}}><ArrowUpRight size={16}/></span>
+      </button>}
+      {users&&<button type="button" className={tab==='users'?'active':''} style={{position:'relative',alignItems:'flex-start',paddingRight:44}} onClick={()=>setTab('users')}>
+        <span className="stat-icon purple" style={{flexShrink:0}}><Users/></span>
+        <span style={{flex:1,minWidth:0}}><strong>Tài khoản đăng nhập</strong><small>Tạo, sửa, khóa, liên kết nhân viên và cấp quyền.<br/>{users.items.length} tài khoản đang quản lý</small></span>
+        <span aria-hidden="true" style={{position:'absolute',top:14,right:14,width:24,height:24,display:'grid',placeItems:'center',color:'var(--muted)'}}><ArrowUpRight size={16}/></span>
+      </button>}
+      {roles&&<button type="button" className={tab==='roles'?'active':''} style={{position:'relative',alignItems:'flex-start',paddingRight:44}} onClick={()=>setTab('roles')}>
+        <span className="stat-icon green" style={{flexShrink:0}}><ShieldCheck/></span>
+        <span style={{flex:1,minWidth:0}}><strong>Vai trò & phân quyền</strong><small>Phân quyền chi tiết theo từng module.<br/>{roles.roles.length} vai trò trong hệ thống</small></span>
+        <span aria-hidden="true" style={{position:'absolute',top:14,right:14,width:24,height:24,display:'grid',placeItems:'center',color:'var(--muted)'}}><ArrowUpRight size={16}/></span>
+      </button>}
+      {has('audit.view')&&<button type="button" style={{position:'relative',alignItems:'flex-start',paddingRight:44}} onClick={()=>nav('/activity')}>
+        <span className="stat-icon amber" style={{flexShrink:0}}><History/></span>
+        <span style={{flex:1,minWidth:0}}><strong>Lịch sử hoạt động</strong><small>Kiểm soát đăng nhập và dữ liệu đã chỉnh sửa.<br/>Audit log & phiên truy cập</small></span>
+        <span aria-hidden="true" style={{position:'absolute',top:14,right:14,width:24,height:24,display:'grid',placeItems:'center',color:'var(--muted)'}}><ArrowUpRight size={16}/></span>
+      </button>}
     </div>
 
     {tab==='overview'&&<SystemOverview users={users} activity={activity} onUsers={()=>setTab('users')} onActivity={()=>nav('/activity')}/>} 
@@ -74,9 +90,40 @@ export default function System(){
 }
 
 function SystemOverview({users,activity,onUsers,onActivity}){
-  return <div className="system-overview-grid">
-    <section className="card recent-accounts"><div className="card-head"><div><h3>Tài khoản gần đây</h3><p>Hoạt động đăng nhập mới nhất</p></div>{users&&<button className="link-btn" onClick={onUsers}>Quản lý</button>}</div><div className="table-wrap"><table><thead><tr><th>Tài khoản</th><th>Nhân viên</th><th>Đăng nhập gần nhất</th></tr></thead><tbody>{(users?.items||[]).slice(0,6).map((u,i)=><tr key={u.manage_id??u.id??u.username??i}><td><strong>{u.username}</strong><small className="block">{u.email}</small></td><td>{u.employee_name||'Không liên kết'}</td><td>{u.last_login_at?new Date(u.last_login_at).toLocaleString('vi-VN'):'—'}</td></tr>)}</tbody></table></div></section>
-    <section className="card recent-activity"><div className="card-head"><div><h3>Hoạt động mới nhất</h3><p>10 thao tác gần đây</p></div>{activity&&<button className="link-btn" onClick={onActivity}>Xem tất cả</button>}</div><div className="recent-activity-list">{(activity?.items||[]).slice(0,10).map((x,i)=><div key={x.id??`${x.created_at}-${i}`}><span className="activity-mini-icon"><History/></span><span><strong>{x.description||`${x.module} · ${x.action}`}</strong><small>{x.user_name||'Hệ thống'} · {x.created_at?new Date(x.created_at).toLocaleString('vi-VN'):'—'}</small></span></div>)}</div></section>
+  const recentUsers=(users?.items||[]).slice(0,8);
+  const recentActivities=(activity?.items||[]).slice(0,10);
+  return <div className="system-overview-grid" style={{alignItems:'stretch'}}>
+    <section className="card recent-accounts" style={{display:'flex',flexDirection:'column',minHeight:420,height:'100%'}}>
+      <div className="card-head">
+        <div><h3>Tài khoản gần đây</h3><p>Hoạt động đăng nhập mới nhất</p></div>
+        {users&&<button type="button" className="link-btn" onClick={onUsers}>Quản lý</button>}
+      </div>
+      <div className="table-wrap" style={{flex:1,maxHeight:440,overflowY:'auto'}}>
+        {recentUsers.length?<table>
+          <thead><tr><th>Tài khoản</th><th>Nhân viên</th><th>Đăng nhập gần nhất</th></tr></thead>
+          <tbody>{recentUsers.map((u,i)=><tr key={u.manage_id??u.id??u.username??i}>
+            <td><strong>{u.username}</strong><small className="block">{u.email}</small></td>
+            <td>{u.employee_name||'Không liên kết'}</td>
+            <td>{u.last_login_at?new Date(u.last_login_at).toLocaleString('vi-VN'):'—'}</td>
+          </tr>)}</tbody>
+        </table>:<div className="empty"><strong>Chưa có tài khoản</strong><span>Danh sách tài khoản đăng nhập sẽ hiển thị tại đây.</span></div>}
+      </div>
+    </section>
+    <section className="card recent-activity" style={{display:'flex',flexDirection:'column',minHeight:420,height:'100%'}}>
+      <div className="card-head">
+        <div><h3>Hoạt động mới nhất</h3><p>{recentActivities.length?`${recentActivities.length} thao tác gần đây`:'Nhật ký thao tác hệ thống'}</p></div>
+        {activity&&<button type="button" className="link-btn" onClick={onActivity}>Xem tất cả</button>}
+      </div>
+      <div className="recent-activity-list" style={{flex:1,maxHeight:440,overflowY:'auto'}}>
+        {recentActivities.length?recentActivities.map((x,i)=><div key={x.id??`${x.created_at}-${i}`}>
+          <span className="activity-mini-icon"><History/></span>
+          <span>
+            <strong>{x.description||`${x.module} · ${x.action}`}</strong>
+            <small>{x.user_name||'Hệ thống'} · {x.created_at?new Date(x.created_at).toLocaleString('vi-VN'):'—'}</small>
+          </span>
+        </div>):<div className="empty"><strong>Chưa có hoạt động</strong><span>Nhật ký thao tác mới nhất sẽ hiển thị tại đây.</span></div>}
+      </div>
+    </section>
   </div>;
 }
 

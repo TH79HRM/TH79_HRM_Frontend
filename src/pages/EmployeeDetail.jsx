@@ -3,8 +3,8 @@ import {Link,useNavigate,useParams} from 'react-router-dom';
 import {
   ArrowLeft,Edit3,CloudUpload,FileText,FileCheck2,FileWarning,
   CalendarDays,FileSignature,TriangleAlert,BadgeCheck,
-  History,ShieldCheck,Paperclip,Eye,Download,Trash2,ScanLine,
-  ChevronDown,ChevronRight,LockKeyhole,SquarePen
+  History,Paperclip,Eye,Download,Trash2,ScanLine,
+  ChevronDown,ChevronRight,LockKeyhole,Briefcase,UserRound,Landmark,FolderOpen
 } from 'lucide-react';
 import {api,apiUrl} from '../lib/api';
 import {Badge,Empty,Loading} from '../components/ui';
@@ -114,17 +114,47 @@ export default function EmployeeDetail(){
       <div><strong>{probation.title}</strong><span>{probation.detail}</span></div>
     </div>}
 
-    <div className="emp-seg-tabs" role="tablist">
-      <button type="button" className={tab==='work'?'active':''} onClick={()=>setTab('work')}>Thông tin làm việc</button>
-      <button type="button" className={tab==='personal'?'active':''} onClick={()=>setTab('personal')}>Thông tin nhân viên</button>
-      {(has('contract.view')||has('payroll.view'))&&<button type="button" className={tab==='contract_salary'?'active':''} onClick={()=>setTab('contract_salary')}>Hợp đồng &amp; Lương</button>}
-      <button type="button" className={tab==='history'?'active':''} onClick={()=>setTab('history')}>Lịch sử ({journey.length})</button>
+    <div
+      className="emp-seg-tabs"
+      role="tablist"
+      aria-label="Phân mục thông tin nhân viên"
+      style={{
+        display:'inline-flex',alignItems:'center',justifyContent:'flex-start',
+        flexWrap:'nowrap',maxWidth:'100%',overflowX:'auto',gap:4,padding:4,
+        borderRadius:12,background:'var(--surface2)',border:'1px solid var(--border)',margin:'0 auto'
+      }}
+    >
+      {[
+        ['work','Thông tin làm việc'],
+        ['personal','Thông tin nhân viên'],
+        ...((has('contract.view')||has('payroll.view'))?[['contract_salary','Hợp đồng & Lương']]:[]),
+        ['history',`Lịch sử (${journey.length})`]
+      ].map(([key,label])=>{
+        const active=tab===key;
+        return <button
+          key={key}
+          type="button"
+          role="tab"
+          aria-selected={active}
+          className={active?'active':''}
+          style={{
+            minHeight:38,padding:'0 18px',borderRadius:8,
+            border:`1px solid ${active?'var(--border)':'transparent'}`,
+            background:active?'var(--surface)':'transparent',
+            color:active?'var(--primary)':'var(--muted)',
+            fontWeight:active?700:600,fontSize:13,
+            whiteSpace:'nowrap',flexShrink:0,
+            boxShadow:active?'0 1px 3px rgba(15,23,42,.08)':'none'
+          }}
+          onClick={()=>setTab(key)}
+        >{label}</button>;
+      })}
     </div>
 
     <div className="emp-sheet-body card">
       {tab==='work'&&<div className="emp-acc-panel">
         <div className="emp-acc-head static">
-          <SquarePen size={17}/>
+          <Briefcase size={17}/>
           <strong>Thông tin làm việc</strong>
           <small>Thâm niên: {tenure}</small>
         </div>
@@ -165,7 +195,7 @@ export default function EmployeeDetail(){
       {tab==='personal'&&<>
         <div className="emp-acc-panel">
           <button type="button" className="emp-acc-head" onClick={()=>toggleAcc('personal')}>
-            <SquarePen size={17}/>
+            <UserRound size={17}/>
             <strong>Thông tin cá nhân</strong>
             {openAcc.personal?<ChevronDown size={17}/>:<ChevronRight size={17}/>}
           </button>
@@ -201,7 +231,7 @@ export default function EmployeeDetail(){
 
         <div className="emp-acc-panel">
           <button type="button" className="emp-acc-head" onClick={()=>toggleAcc('bank')}>
-            <SquarePen size={17}/>
+            <Landmark size={17}/>
             <strong>Thông tin ngân hàng</strong>
             {openAcc.bank?<ChevronDown size={17}/>:<ChevronRight size={17}/>}
           </button>
@@ -218,7 +248,7 @@ export default function EmployeeDetail(){
 
         {has('document.view')&&<div className="emp-acc-panel">
           <button type="button" className="emp-acc-head" onClick={()=>toggleAcc('docs')}>
-            <SquarePen size={17}/>
+            <FolderOpen size={17}/>
             <strong>Thông tin hồ sơ</strong>
             <small>{completedRequired.length}/{requiredTypes.length} bắt buộc</small>
             {openAcc.docs?<ChevronDown size={17}/>:<ChevronRight size={17}/>}
@@ -252,12 +282,8 @@ export default function EmployeeDetail(){
             <div className="ed-journey-copy"><strong>{event.title}</strong><span>{event.meta}</span></div>
           </div>):<Empty title="Chưa có dữ liệu hành trình nhân sự"/>}
         </div>
-        {has('employee.delete')&&<div className="ed-danger-zone"><button className="btn danger small" onClick={remove}><Trash2/> Xóa mềm hồ sơ nhân viên</button></div>}
+        {has('employee.delete')&&<div className="ed-danger-zone"><button type="button" className="btn danger small" onClick={remove}><Trash2/> Xóa mềm hồ sơ nhân viên</button></div>}
       </div>}
-
-      <div className="emp-sheet-footer">
-        <button type="button" className="btn emp-done-btn" onClick={()=>nav('/employees')}>Hoàn tất</button>
-      </div>
     </div>
   </div>;
 }
