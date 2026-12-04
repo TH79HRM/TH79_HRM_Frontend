@@ -76,7 +76,7 @@ export default function EmployeeForm(){
   const uploadDocuments=async employeeId=>{
     const selected=Object.entries(files).filter(([,file])=>file);
     if(!selected.length)return 0;
-    notify(`Đang tải ${selected.length} hồ sơ lên Cloudinary...`);
+    notify(`Đang tải ${selected.length} hồ sơ lên...`);
     let uploaded=0;
     for(const [typeId,file] of selected){
       const fd=new FormData();
@@ -86,7 +86,7 @@ export default function EmployeeForm(){
       await api('/documents/upload',{method:'POST',body:fd});
       uploaded++;
     }
-    notify(`Đã tải ${uploaded} hồ sơ lên Cloudinary thành công.`);
+    notify(`Đã tải ${uploaded} hồ sơ lên thành công.`);
     return uploaded;
   };
 

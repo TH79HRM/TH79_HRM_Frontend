@@ -323,7 +323,7 @@ function DocumentCard({type,doc,employeeId,canUpload,canDelete,onChanged,notify}
       fd.append('file',targetFile);
       if(note)fd.append('note',note);
       const result=await api('/documents/upload',{method:'POST',body:fd});
-      const message=result?.message||`Đã tải ${type.document_name} lên Cloudinary thành công.`;
+      const message=result?.message||`Đã tải ${type.document_name} lên thành công.`;
       setFile(null);setNote('');setErr('');
       if(fileInputRef.current)fileInputRef.current.value='';
       notify?.(message,'success');onChanged();
