@@ -2031,6 +2031,7 @@ function PayrollItemForm({item,isDraft,isLocked,prorateAllowances=true,compact=f
   const [reason,setReason]=useState('');
   const [proof,setProof]=useState(null);
   const [busy,setBusy]=useState(false),[error,setError]=useState('');
+  const reasonRef=useRef(null);
 
   const modifiedAdjustments=useMemo(()=>detectModifiedAdjustmentFields(item,f),[item,f]);
   const needsReason=modifiedAdjustments.length>0;
@@ -2062,7 +2063,6 @@ function PayrollItemForm({item,isDraft,isLocked,prorateAllowances=true,compact=f
   const submit=async e=>{
     e.preventDefault();
     if(isLocked){setError('Kỳ lương đang khóa, không thể lưu thay đổi.');return}
-    if(error)return;
     for(const field of ['actual_work_days','allowance_total','overtime_hours','overtime_pay','bonus','other_income',...ALL_DEDUCTION_FIELDS]){
       if(!isValidNumber(f[field],{min:0,max:1_000_000_000_000})){setError('Ngày công, giờ OT, thu nhập và khấu trừ phải là số không âm hợp lệ.');return}
     }
@@ -2080,6 +2080,7 @@ function PayrollItemForm({item,isDraft,isLocked,prorateAllowances=true,compact=f
     const trimmedReason=reason.trim();
     if(needsReason&&trimmedReason.length<MIN_ADJUSTMENT_REASON_LENGTH){
       setError(`Vui lòng nhập lý do điều chỉnh cho kế toán (tối thiểu ${MIN_ADJUSTMENT_REASON_LENGTH} ký tự).`);
+      reasonRef.current?.focus();
       return;
     }
 
@@ -2111,7 +2112,7 @@ function PayrollItemForm({item,isDraft,isLocked,prorateAllowances=true,compact=f
     try{await done(payload)}finally{setBusy(false)}
   };
 
-  return <form className={`form-stack payroll-item-editor ${compact?'is-drawer-form':''}`} onSubmit={submit}>
+  return <form className={`form-stack payroll-item-editor ${compact?'is-drawer-form':''}`} noValidate onSubmit={submit}>
     {error&&<div className="form-error" role="alert">{error}</div>}
     <div className="pe-header-card">
       {!compact&&<div className="pe-emp">
@@ -2173,10 +2174,9 @@ function PayrollItemForm({item,isDraft,isLocked,prorateAllowances=true,compact=f
         </span>)}
       </div>}
       <textarea
+        ref={reasonRef}
         rows="2"
         disabled={isLocked}
-        required={needsReason}
-        minLength={needsReason?MIN_ADJUSTMENT_REASON_LENGTH:undefined}
         maxLength={500}
         value={reason}
         onChange={e=>{setReason(e.target.value);if(error)setError('');}}
@@ -2208,9 +2208,10 @@ function PayrollItemForm({item,isDraft,isLocked,prorateAllowances=true,compact=f
     </div>
 
     <label className="pe-note-field"><span>Ghi chú kỳ lương</span><textarea rows="2" disabled={isLocked} value={f.note} onChange={e=>set('note',e.target.value)} placeholder="Ghi chú kỳ lương (không thay thế lý do điều chỉnh)..."/></label>
+    {error&&<div className="form-error" role="alert">{error}</div>}
     <div className="modal-actions payroll-drawer-actions">
       <button type="button" className="btn ghost" onClick={onCancel} disabled={busy}>Đóng</button>
-      {!isLocked&&<button className="btn primary" disabled={busy||(needsReason&&reason.trim().length<MIN_ADJUSTMENT_REASON_LENGTH)}><Save size={15}/> {busy?'Đang lưu...':'Lưu & tính lại'}</button>}
+      {!isLocked&&<button type="submit" className="btn primary" disabled={busy}><Save size={15}/> {busy?'Đang lưu...':'Lưu & tính lại'}</button>}
     </div>
   </form>;
 }
@@ -2250,7 +2251,7 @@ function WorkDaysReasonForm({item,nextDays,onSubmit,onCancel}){
     }finally{setBusy(false);}
   };
 
-  return <form className="form-stack modal-form" onSubmit={submit}>
+  return <form className="form-stack modal-form" noValidate onSubmit={submit}>
     {error&&<div className="form-error" role="alert">{error}</div>}
     <div style={{fontSize:13,background:'var(--bg-subtle,#f8fafc)',padding:'10px 12px',borderRadius:8,border:'1px solid var(--border)'}}>
       <div><strong>{resolveEmployeeName(item)||`NV #${item.employee_id}`}</strong> ({resolveEmployeeCode(item)||`#${item.employee_id}`})</div>
@@ -2293,7 +2294,7 @@ function WorkDaysReasonForm({item,nextDays,onSubmit,onCancel}){
     </div>
     <div className="modal-actions">
       <button type="button" className="btn ghost" disabled={busy} onClick={onCancel}>Hủy</button>
-      <button type="submit" className="btn primary" disabled={busy||reason.trim().length<MIN_ADJUSTMENT_REASON_LENGTH}><Save size={15}/> {busy?'Đang lưu...':'Xác nhận & lưu'}</button>
+      <button type="submit" className="btn primary" disabled={busy}><Save size={15}/> {busy?'Đang lưu...':'Xác nhận & lưu'}</button>
     </div>
   </form>;
 }
@@ -2322,7 +2323,7 @@ function UnlockPeriodForm({currentStatus,onSubmit,onCancel}){
     }
   };
 
-  return <form className="form-stack modal-form" onSubmit={submit}>
+  return <form className="form-stack modal-form" noValidate onSubmit={submit}>
     {error&&<div className="form-error" role="alert">{error}</div>}
     <div className="payroll-policy-note" style={{margin:0}}>
       <Unlock/>
@@ -2349,7 +2350,7 @@ function UnlockPeriodForm({currentStatus,onSubmit,onCancel}){
     </label>
     <div className="modal-actions">
       <button type="button" className="btn ghost" onClick={onCancel} disabled={busy}>Hủy</button>
-      <button type="submit" className="btn primary" disabled={busy||reason.trim().length<5}><Unlock size={15}/> {busy?'Đang mở khóa...':'Xác nhận mở khóa'}</button>
+      <button type="submit" className="btn primary" disabled={busy}><Unlock size={15}/> {busy?'Đang mở khóa...':'Xác nhận mở khóa'}</button>
     </div>
   </form>;
 }
@@ -2484,7 +2485,7 @@ function PeriodForm({initialSettings,done,onCancel}){
     if(!isValidNumber(f.standard_work_days,{min:1,max:31})||Number(f.standard_work_days)*2%1!==0){setError('Công chuẩn phải từ 1 đến 31 ngày và theo bước 0,5.');return}
     setBusy(true);try{const r=await api('/payroll/periods',{method:'POST',body:JSON.stringify({...f,settings_snapshot:initialSettings})});done(r.id)}catch(e){setError(e.message)}finally{setBusy(false)}
   };
-  return <form className="form-stack modal-form" onSubmit={submit}>{error&&<div className="form-error">{error}</div>}<div className="two-col"><label>Tháng<input type="number" min="1" max="12" step="1" required value={f.month} onChange={e=>changeMonthYear(e.target.value,f.year)}/></label><label>Năm<input type="number" min="2000" max="2200" step="1" required value={f.year} onChange={e=>changeMonthYear(f.month,e.target.value)}/></label></div><label>Tên kỳ lương<input maxLength="120" value={f.name} onChange={e=>setF({...f,name:e.target.value})} placeholder={`Bảng lương ${f.month}/${f.year}`}/></label><div className="two-col"><label>Mã kỳ lương<input maxLength="40" value={f.salary_code} onChange={e=>setF({...f,salary_code:e.target.value})}/></label><label>Công chuẩn (tự tính theo lịch T2–T6 + ½ T7)<input type="number" min="1" max="31" step="0.5" required value={f.standard_work_days} onChange={e=>{setManualStd(true);setF({...f,standard_work_days:e.target.value})}}/></label></div><label>Ghi chú<textarea rows="3" maxLength="2000" value={f.note} onChange={e=>setF({...f,note:e.target.value})}/></label><div className="modal-actions"><button type="button" className="btn" onClick={onCancel} disabled={busy}>Hủy</button><button className="btn primary" disabled={busy}><Plus/> {busy?'Đang tạo...':'Tạo & nạp nhân sự'}</button></div></form>;
+  return <form className="form-stack modal-form" noValidate onSubmit={submit}>{error&&<div className="form-error">{error}</div>}<div className="two-col"><label>Tháng<input type="number" min="1" max="12" step="1" required value={f.month} onChange={e=>changeMonthYear(e.target.value,f.year)}/></label><label>Năm<input type="number" min="2000" max="2200" step="1" required value={f.year} onChange={e=>changeMonthYear(f.month,e.target.value)}/></label></div><label>Tên kỳ lương<input maxLength="120" value={f.name} onChange={e=>setF({...f,name:e.target.value})} placeholder={`Bảng lương ${f.month}/${f.year}`}/></label><div className="two-col"><label>Mã kỳ lương<input maxLength="40" value={f.salary_code} onChange={e=>setF({...f,salary_code:e.target.value})}/></label><label>Công chuẩn (tự tính theo lịch T2–T6 + ½ T7)<input type="number" min="1" max="31" step="0.5" required value={f.standard_work_days} onChange={e=>{setManualStd(true);setF({...f,standard_work_days:e.target.value})}}/></label></div><label>Ghi chú<textarea rows="3" maxLength="2000" value={f.note} onChange={e=>setF({...f,note:e.target.value})}/></label><div className="modal-actions"><button type="button" className="btn" onClick={onCancel} disabled={busy}>Hủy</button><button className="btn primary" disabled={busy}><Plus/> {busy?'Đang tạo...':'Tạo & nạp nhân sự'}</button></div></form>;
 }
 
 function SettingsForm({initial,periodVersion,versions,canEdit,done,onCancel}){
