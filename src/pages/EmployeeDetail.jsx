@@ -1,4 +1,4 @@
-import {useEffect,useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
 import {Link,useNavigate,useParams} from 'react-router-dom';
 import {
   ArrowLeft,Edit3,CloudUpload,FileText,FileCheck2,FileWarning,
@@ -305,33 +305,55 @@ function DocumentCard({type,doc,employeeId,canUpload,canDelete,onChanged,notify}
   const [note,setNote]=useState('');
   const [busy,setBusy]=useState(false);
   const [err,setErr]=useState('');
+  const fileInputRef=useRef(null);
+  const autoUploadOnPickRef=useRef(false);
   const files=doc?.files||[];
   const paperRecorded=DOC_PRESENT.includes(doc?.document_status);
   const hasDigital=files.length>0||Boolean(doc?.file_path);
   const verified=DOC_VERIFIED.includes(doc?.verification_status);
   const status=hasDigital?'Đã upload':paperRecorded?'Thiếu bản scan':'Còn thiếu';
-  const pickFile=(selected)=>{
-    setErr('');
-    if(!selected){setFile(null);return;}
-    if(selected.size>15*1024*1024){const message='Tệp vượt quá 15 MB. Vui lòng chọn tệp nhỏ hơn.';setFile(null);setErr(message);notify?.(message,'error');return;}
-    if(!/^(application\/pdf|image\/(png|jpeg|webp))$/.test(selected.type)){const message='Chỉ hỗ trợ PDF, PNG, JPG/JPEG hoặc WEBP.';setFile(null);setErr(message);notify?.(message,'error');return;}
-    setFile(selected);
-  };
 
-  const upload=async()=>{
-    if(!file||!employeeId)return;
+  const performUpload=async(targetFile)=>{
+    if(!targetFile||!employeeId)return;
     setBusy(true);setErr('');
     try{
       const fd=new FormData();
       fd.append('employee_id',employeeId);
       fd.append('document_type_id',entityId(type));
-      fd.append('file',file);
+      fd.append('file',targetFile);
       if(note)fd.append('note',note);
       const result=await api('/documents/upload',{method:'POST',body:fd});
       const message=result?.message||`Đã tải ${type.document_name} lên Cloudinary thành công.`;
-      setFile(null);setNote('');setErr('');notify?.(message,'success');onChanged();
+      setFile(null);setNote('');setErr('');
+      if(fileInputRef.current)fileInputRef.current.value='';
+      notify?.(message,'success');onChanged();
     }catch(e){const message=e.message||'Không thể tải hồ sơ.';setErr(message);notify?.(message,'error');}
     finally{setBusy(false);}
+  };
+
+  const pickFile=(selected)=>{
+    const shouldAutoUpload=autoUploadOnPickRef.current;
+    autoUploadOnPickRef.current=false;
+    setErr('');
+    if(!selected){setFile(null);return;}
+    if(selected.size>15*1024*1024){const message='Tệp vượt quá 15 MB. Vui lòng chọn tệp nhỏ hơn.';setFile(null);setErr(message);notify?.(message,'error');return;}
+    const validMime=/^(application\/pdf|image\/(png|jpe?g|webp))$/i.test(selected.type||'');
+    const validExt=/\.(pdf|png|jpe?g|webp)$/i.test(selected.name||'');
+    if(!validMime&&!(selected.type===''&&validExt)){const message='Chỉ hỗ trợ PDF, PNG, JPG/JPEG hoặc WEBP.';setFile(null);setErr(message);notify?.(message,'error');return;}
+    setFile(selected);
+    if(shouldAutoUpload){
+      performUpload(selected);
+    }
+  };
+
+  const upload=async()=>{
+    if(busy)return;
+    if(!file){
+      autoUploadOnPickRef.current=true;
+      fileInputRef.current?.click();
+      return;
+    }
+    await performUpload(file);
   };
 
   const del=async(fileId)=>{
@@ -358,9 +380,9 @@ function DocumentCard({type,doc,employeeId,canUpload,canDelete,onChanged,notify}
     {!hasDigital&&<div className="ed-doc-empty"><span><ScanLine/></span><div><strong>{paperRecorded?'Chưa có bản scan/PDF':'Chưa có file giấy tờ'}</strong><small>{paperRecorded?'Hãy tải bản scan để xem lại trực tuyến.':'Tải PDF hoặc ảnh scan để lưu trữ và kiểm soát hồ sơ.'}</small></div></div>}
 
     {canUpload&&<div className="ed-inline-upload">
-      <label className="ed-file-picker"><input type="file" accept="application/pdf,image/*" onChange={e=>pickFile(e.target.files?.[0]||null)}/><span><CloudUpload/></span><div><strong>{file?.name||'Chọn PDF / ảnh scan'}</strong><small>{file?'Đã chọn file, bấm Tải hồ sơ lên':'Bấm để chọn file từ máy tính'}</small></div></label>
+      <label className="ed-file-picker"><input ref={fileInputRef} type="file" accept="application/pdf,image/*" onChange={e=>{pickFile(e.target.files?.[0]||null);e.target.value='';}}/><span><CloudUpload/></span><div><strong>{file?.name||'Chọn PDF / ảnh scan'}</strong><small>{file?'Đã chọn file · Bấm "Tải hồ sơ lên" để lưu':'Bấm để chọn file từ máy tính (PDF, PNG, JPG, WEBP ≤ 15MB)'}</small></div></label>
       <input className="ed-note-input" placeholder="Ghi chú (không bắt buộc)" value={note} onChange={e=>setNote(e.target.value)}/>
-      <button className="btn primary ed-upload-btn" disabled={!file||busy} onClick={upload}><CloudUpload/> {busy?'Đang tải...':'Tải hồ sơ lên'}</button>
+      <button type="button" className="btn primary ed-upload-btn" disabled={busy} onClick={upload}><CloudUpload/> {busy?'Đang tải...':(file?'Tải hồ sơ lên':'Chọn & tải lên')}</button>
     </div>}
     {err&&<div className="ed-inline-error">{err}</div>}
   </article>;
