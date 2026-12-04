@@ -1675,7 +1675,7 @@ function PayrollRow({item,selected,onToggleSelect,showCols,canEdit,isLocked,busy
       setDraftDays(String(orig));
       return;
     }
-    if(parsed>std*2||Math.abs(parsed*4-Math.round(parsed*4))>1e-6){
+    if(parsed>std*2||Math.abs(parsed*100-Math.round(parsed*100))>1e-6){
       setDraftDays(String(orig));
       onRequestWorkDaysChange(orig,()=>setDraftDays(String(orig)));
       return;
@@ -1734,9 +1734,9 @@ function PayrollRow({item,selected,onToggleSelect,showCols,canEdit,isLocked,busy
               className="payroll-number days"
               type="number"
               min="0"
-              step="0.25"
+              step="0.01"
               disabled={isLocked||busy||missingIdentity}
-              title={missingIdentity?'Nhân viên chưa có tên — vui lòng bổ sung hồ sơ trước khi tính lương':isLocked?'Kỳ lương đang khóa chỉnh sửa':'Nhập ngày công thực tế (bước 0,25), nhập lý do kế toán khi xác nhận'}
+              title={missingIdentity?'Nhân viên chưa có tên — vui lòng bổ sung hồ sơ trước khi tính lương':isLocked?'Kỳ lương đang khóa chỉnh sửa':'Nhập ngày công thực tế (tối đa 2 số lẻ), nhập lý do kế toán khi xác nhận'}
               value={draftDays}
               onWheel={ev=>ev.currentTarget.blur()}
               onChange={ev=>setDraftDays(ev.target.value)}
@@ -2067,7 +2067,7 @@ function PayrollItemForm({item,isDraft,isLocked,prorateAllowances=true,compact=f
       if(!isValidNumber(f[field],{min:0,max:1_000_000_000_000})){setError('Ngày công, giờ OT, thu nhập và khấu trừ phải là số không âm hợp lệ.');return}
     }
     const workDays=Number(f.actual_work_days);
-    if(Math.abs(workDays*4-Math.round(workDays*4))>1e-6||workDays>standardDays*2){setError('Ngày công phải theo bước 0,25 và không vượt quá 2 lần công chuẩn.');return}
+    if(Math.abs(workDays*100-Math.round(workDays*100))>1e-6||workDays>standardDays*2){setError('Ngày công tối đa 2 chữ số thập phân và không vượt quá 2 lần công chuẩn.');return}
     if(Math.abs(Number(f.overtime_hours)*4-Math.round(Number(f.overtime_hours)*4))>1e-6){setError('Giờ OT phải theo bước 0,25 giờ.');return}
     if(!isValidNumber(f.tax_dependents,{min:0,max:100,integer:true})){setError('Số người phụ thuộc phải là số nguyên từ 0 đến 100.');return}
 
@@ -2135,7 +2135,7 @@ function PayrollItemForm({item,isDraft,isLocked,prorateAllowances=true,compact=f
           <small>Lương theo công: {money(salaryByDays)} · Phụ cấp tính lương: {money(effectiveAllowance)}{rawAllowance>0&&effectiveAllowance!==rawAllowance?` (từ ${money(rawAllowance)} × ${actualDays}/${standardDays})`:''}</small>
         </div>
         <div className="pe-fields-grid">
-          <label>Ngày công thực tế<input type="number" min="0" step="0.25" disabled={isLocked} value={f.actual_work_days} onWheel={e=>e.currentTarget.blur()} onChange={e=>set('actual_work_days',e.target.value)}/></label>
+          <label>Ngày công thực tế<input type="number" min="0" step="0.01" disabled={isLocked} value={f.actual_work_days} onWheel={e=>e.currentTarget.blur()} onChange={e=>set('actual_work_days',e.target.value)}/></label>
           <label>Phụ cấp kỳ này<MoneyInput suffix="₫" emptyValue={0} disabled={isLocked} value={f.allowance_total} onChange={v=>set('allowance_total',v)} onNegative={()=>setError('Không cho phép số âm.')}/></label>
           <label>Số người phụ thuộc<input type="number" min="0" step="1" disabled={isLocked} value={f.tax_dependents} onWheel={e=>e.currentTarget.blur()} onChange={e=>set('tax_dependents',e.target.value)}/></label>
           <label>Giờ tăng ca (OT)<input type="number" min="0" step="0.25" disabled={isLocked} value={f.overtime_hours} onWheel={e=>e.currentTarget.blur()} onChange={e=>set('overtime_hours',e.target.value)}/></label>
@@ -2226,8 +2226,8 @@ function WorkDaysReasonForm({item,nextDays,onSubmit,onCancel}){
   const submit=async e=>{
     e.preventDefault();
     const numDays=Number(days);
-    if(!isValidNumber(numDays,{min:0,max:std*2})||Math.abs(numDays*4-Math.round(numDays*4))>1e-6){
-      setError('Ngày công phải theo bước 0,25 và không vượt quá 2 lần công chuẩn.');
+    if(!isValidNumber(numDays,{min:0,max:std*2})||Math.abs(numDays*100-Math.round(numDays*100))>1e-6){
+      setError('Ngày công tối đa 2 chữ số thập phân và không vượt quá 2 lần công chuẩn.');
       return;
     }
     if(Math.abs(numDays-(Number(item.actual_work_days)||0))<=1e-6){
@@ -2257,8 +2257,8 @@ function WorkDaysReasonForm({item,nextDays,onSubmit,onCancel}){
       <div style={{marginTop:4,color:'var(--muted)'}}>Ngày công cũ: <strong>{item.actual_work_days??0}</strong> → Ngày công mới: <strong>{days}</strong> / {std}</div>
     </div>
     <label>
-      Ngày công thực tế (bước 0,25)
-      <input type="number" min="0" max={std*2} step="0.25" value={days} onWheel={ev=>ev.currentTarget.blur()} onChange={e=>{setDays(e.target.value);if(error)setError('');}}/>
+      Ngày công thực tế
+      <input type="number" min="0" max={std*2} step="0.01" value={days} onWheel={ev=>ev.currentTarget.blur()} onChange={e=>{setDays(e.target.value);if(error)setError('');}}/>
     </label>
     <label>
       Lý do điều chỉnh cho kế toán (bắt buộc, ≥ 5 ký tự)
