@@ -71,3 +71,13 @@ export const employeeRouteId=(row)=>{
   return entityId(row);
 };
 export const entityKey=(row,fallback='row')=>entityId(row) ?? row?.employee_code ?? row?.branch_code ?? row?.department_code ?? row?.position_code ?? row?.document_code ?? row?.role_code ?? row?.permission_code ?? `${fallback}-${JSON.stringify(row||{})}`;
+
+export function foldVietnamese(value){
+  return String(value??'')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g,'')
+    .replace(/đ/g,'d')
+    .replace(/Đ/g,'D')
+    .toLowerCase()
+    .trim();
+}

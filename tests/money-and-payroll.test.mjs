@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { computeMoneyEdit, formatVndDigits, parseVndDigits } from '../src/lib/money.js';
+import { foldVietnamese } from '../src/lib/format.js';
 
 function simulateTyping(sequence, initialValue = 0) {
   let value = initialValue;
@@ -68,4 +69,11 @@ test('negative money input is rejected unless allowNegativePreview is enabled', 
   const preview = computeMoneyEdit('-5000', 5, { allowNegativePreview: true });
   assert.equal(preview.negative, true);
   assert.equal(preview.value, '-5000');
+});
+
+test('foldVietnamese normalizes Vietnamese accents and đ/Đ for search', () => {
+  assert.equal(foldVietnamese('Nguyễn Minh Huy'), 'nguyen minh huy');
+  assert.equal(foldVietnamese('Đặng Thị Phương Thảo'), 'dang thi phuong thao');
+  assert.equal(foldVietnamese('  TRẦN VĂN ĐỨC  '), 'tran van duc');
+  assert.equal(foldVietnamese(''), '');
 });
