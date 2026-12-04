@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  CalendarCheck2, CalendarDays, Camera, Check, CheckCircle2, ClipboardList, Clock3, Download,
+  AlertTriangle, CalendarCheck2, CalendarDays, Camera, Check, CheckCircle2, ClipboardList, Clock3, Download,
   Edit3, FileSpreadsheet, Fingerprint, IdCard, Maximize2, Plus, QrCode, RefreshCw, ScanFace,
   Search, ShieldCheck, Trash2, Upload, UserCheck, Users, X
 } from 'lucide-react';
@@ -38,6 +38,7 @@ export default function Attendance() {
   const [tsFilter, setTsFilter] = useState(() => savedTs?.tsFilter || { branch_id: '', department_id: '', q: '' });
   const [timesheet, setTimesheet] = useState(null);
   const [tsView, setTsView] = useState(() => savedTs?.tsView || 'summary');
+  const [onlyAnomalies, setOnlyAnomalies] = useState(false);
   const [tsDetailRow, setTsDetailRow] = useState(null);
 
   // Today Excel Log Drawer/Modal state
@@ -59,6 +60,8 @@ export default function Attendance() {
 
   // Adjustments
   const [adjustments, setAdjustments] = useState([]);
+  const [selectedAdjIds, setSelectedAdjIds] = useState(() => new Set());
+  const [bulkAdjBusy, setBulkAdjBusy] = useState(false);
 
   // Enrollment & Manual modals
   const [bioQuery, setBioQuery] = useState('');
@@ -119,10 +122,78 @@ export default function Attendance() {
   const reviewAdjustment = async (id, status) => {
     try {
       await api(`/attendance/adjustments/${id}/review`, { method: 'POST', body: JSON.stringify({ status }) });
+      setSelectedAdjIds(prev => {
+        const next = new Set(prev);
+        next.delete(String(id));
+        return next;
+      });
       notify(status === 'approved' ? 'Đã duyệt giải trình và cập nhật bảng công.' : 'Đã từ chối đơn giải trình.');
       await Promise.all([loadSettings(), loadCore()]);
     } catch (e) { notify(e.message, 'error'); }
   };
+
+  const pendingAdjustments = adjustments.filter(a => a.status === 'pending');
+  const pendingAdjCount = pendingAdjustments.length;
+  const allPendingAdjSelected = pendingAdjustments.length > 0 && pendingAdjustments.every(a => selectedAdjIds.has(String(a.id)));
+  const somePendingAdjSelected = pendingAdjustments.some(a => selectedAdjIds.has(String(a.id)));
+
+  const toggleAdjSelection = id => {
+    const key = String(id);
+    setSelectedAdjIds(prev => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
+
+  const toggleSelectAllPendingAdj = () => {
+    setSelectedAdjIds(prev => {
+      if (allPendingAdjSelected) return new Set();
+      return new Set(pendingAdjustments.map(a => String(a.id)));
+    });
+  };
+
+  const bulkReviewAdjustments = async status => {
+    const ids = pendingAdjustments.filter(a => selectedAdjIds.has(String(a.id))).map(a => a.id);
+    if (!ids.length) return;
+    setBulkAdjBusy(true);
+    try {
+      const r = await api('/attendance/adjustments/bulk-review', {
+        method: 'POST',
+        body: JSON.stringify({ ids, status })
+      });
+      const updated = Number(r?.updated ?? r?.processed ?? 0);
+      const skipped = Number(r?.skipped ?? 0);
+      const actionText = status === 'approved' ? 'duyệt' : 'từ chối';
+      if (skipped > 0) {
+        const firstErr = Array.isArray(r?.errors) && r.errors.length ? ` (${r.errors[0]?.message || r.errors[0]})` : '';
+        notify(`Đã ${actionText} ${updated} đơn, bỏ qua ${skipped} đơn${firstErr}.`, updated > 0 ? 'success' : 'error');
+      } else {
+        notify(r?.message || `Đã ${actionText} ${updated || ids.length} đơn giải trình công.`);
+      }
+      setSelectedAdjIds(new Set());
+      await Promise.all([loadSettings(), loadCore()]);
+    } catch (e) {
+      notify(e.message || 'Không thể xử lý hàng loạt đơn giải trình.', 'error');
+    } finally {
+      setBulkAdjBusy(false);
+    }
+  };
+
+  const countMissingOutDays = row =>
+    Object.values(row?.days || {}).filter(c => Boolean(c && c.check_in && !c.check_out)).length;
+
+  const hasTimesheetAnomaly = row =>
+    Number(row?.late_count || 0) > 0 ||
+    Number(row?.unapproved_ot_hours || 0) > 0 ||
+    countMissingOutDays(row) > 0;
+
+  const allTimesheetItems = timesheet?.items || [];
+  const anomalyCount = allTimesheetItems.filter(hasTimesheetAnomaly).length;
+  const displayedTimesheetItems = onlyAnomalies
+    ? allTimesheetItems.filter(hasTimesheetAnomaly)
+    : allTimesheetItems;
 
   const deleteShift = async id => {
     if (!confirm('Xóa ca làm việc này?')) return;
@@ -141,7 +212,6 @@ export default function Attendance() {
     } catch (e) { notify(e.message, 'error'); }
   };
 
-  const pendingAdjCount = adjustments.filter(a => a.status === 'pending').length;
   const allTodayRecords = overview.recentRecords || [];
   const filteredTodayRecords = allTodayRecords.filter(r => {
     const q = logQuery.trim().toLowerCase();
@@ -492,6 +562,14 @@ export default function Attendance() {
           <p>Công chuẩn tham chiếu: {timesheet?.standardWorkDays || 26} ngày · Tổng hợp công thực tế, phép năm hưởng lương, nghỉ lễ và tăng ca</p>
         </div>
         <div className="ts-card-actions">
+          <button
+            type="button"
+            className={`btn ghost small ts-anomaly-toggle ${onlyAnomalies ? 'active' : ''}`}
+            aria-pressed={onlyAnomalies}
+            onClick={() => setOnlyAnomalies(v => !v)}
+          >
+            <AlertTriangle size={14} /> Chỉ hiện bất thường <em>{anomalyCount}</em>
+          </button>
           <div className="ts-view-switch" role="group" aria-label="Chế độ xem bảng công">
             <button type="button" className={tsView === 'summary' ? 'active' : ''} onClick={() => setTsView('summary')}>Tổng hợp gọn</button>
             <button type="button" className={tsView === 'matrix' ? 'active' : ''} onClick={() => setTsView('matrix')}>Bảng 31 ngày</button>
@@ -534,47 +612,58 @@ export default function Attendance() {
         <span><i className="ts-hol">L</i> Lễ</span>
         <span><i className="ts-wk">CN</i> Chủ nhật</span>
         <span><i className="ts-missing-out">!</i> Thiếu giờ ra</span>
+        {onlyAnomalies && <span className="ts-anomaly-active-note">Đang lọc {displayedTimesheetItems.length}/{allTimesheetItems.length} nhân sự có bất thường</span>}
       </div>
 
       {timesheet && tsView === 'summary' && <div className="ts-mobile-cards">
-        {timesheet.items.map(row => <div className="ts-mobile-card" key={`m-${row.employee_id}`}>
-          <div className="ts-mobile-card-top">
-            <span className="person-cell">
-              <span className="mini-avatar">{initials(row.full_name)}</span>
-              <span><strong>{row.full_name}</strong><small>{row.employee_code}</small></span>
-            </span>
-            <strong>{row.payable_work_days}/{timesheet.standardWorkDays || 26}</strong>
-          </div>
-          <div className="ts-mobile-metrics">
-            <div><small>Công làm</small><strong>{row.present_days}</strong></div>
-            <div><small>Phép / Lễ</small><strong>{row.paid_leave_days} / {row.holiday_days}</strong></div>
-            <div><small>Đi muộn</small><strong>{row.late_count} lần</strong></div>
-            <div><small>OT</small><strong>{row.overtime_hours}h</strong></div>
-          </div>
-          <button type="button" className="btn ghost" onClick={() => setTsDetailRow(row)}><CalendarDays size={14} /> Xem lịch công</button>
-        </div>)}
-        {!timesheet.items.length && <Empty title="Không có dữ liệu bảng công" />}
+        {displayedTimesheetItems.map(row => {
+          const missingOutCount = countMissingOutDays(row);
+          const unapprovedOt = Number(row.unapproved_ot_hours || 0);
+          return <div className="ts-mobile-card" key={`m-${row.employee_id}`}>
+            <div className="ts-mobile-card-top">
+              <span className="person-cell">
+                <span className="mini-avatar">{initials(row.full_name)}</span>
+                <span><strong>{row.full_name}</strong><small>{row.employee_code}</small></span>
+              </span>
+              <strong>{row.payable_work_days}/{timesheet.standardWorkDays || 26}</strong>
+            </div>
+            {(missingOutCount > 0 || unapprovedOt > 0) && <div className="ts-anomaly-chips">
+              {missingOutCount > 0 && <span className="badge warning">Thiếu giờ ra ({missingOutCount} ngày)</span>}
+              {unapprovedOt > 0 && <span className="badge danger">OT chưa duyệt ({unapprovedOt}h)</span>}
+            </div>}
+            <div className="ts-mobile-metrics">
+              <div><small>Công làm</small><strong>{row.present_days}</strong></div>
+              <div><small>Phép / Lễ</small><strong>{row.paid_leave_days} / {row.holiday_days}</strong></div>
+              <div><small>Đi muộn</small><strong>{row.late_count} lần</strong></div>
+              <div><small>OT</small><strong>{row.overtime_hours}h</strong></div>
+            </div>
+            <button type="button" className="btn ghost" onClick={() => setTsDetailRow(row)}><CalendarDays size={14} /> Xem lịch công</button>
+          </div>;
+        })}
+        {!displayedTimesheetItems.length && <Empty title={onlyAnomalies ? 'Không có nhân sự bất thường' : 'Không có dữ liệu bảng công'} detail={onlyAnomalies ? 'Tất cả nhân sự đều đúng giờ, đủ lượt ra/vào và không có OT chưa duyệt.' : undefined} />}
       </div>}
 
-      {!timesheet ? <Loading /> : tsView === 'summary' ? <div className="table-wrap ts-desktop-summary">
+      {!timesheet ? <Loading /> : tsView === 'summary' ? <div className="table-wrap ts-desktop-summary ts-sticky-wrap">
         <table className="ts-summary-table">
           <thead>
             <tr>
-              <th>Nhân viên</th>
+              <th className="sticky-col">Nhân viên</th>
               <th>Công làm</th>
               <th>Nghỉ phép / Lễ</th>
-              <th>Đi muộn</th>
+              <th>Đi muộn / Bất thường</th>
               <th>OT (giờ)</th>
-              <th>Tổng công tính lương</th>
+              <th className="sticky-right">Tổng công tính lương</th>
               <th className="actions-col"></th>
             </tr>
           </thead>
           <tbody>
-            {timesheet.items.map(row => {
+            {displayedTimesheetItems.map(row => {
               const std = timesheet.standardWorkDays || 26;
               const pct = Math.min(100, Math.round(((Number(row.payable_work_days) || 0) / std) * 100));
+              const missingOutCount = countMissingOutDays(row);
+              const unapprovedOt = Number(row.unapproved_ot_hours || 0);
               return <tr key={row.employee_id}>
-                <td>
+                <td className="sticky-col">
                   <button type="button" className="person-cell person-link" onClick={() => setTsDetailRow(row)}>
                     <span className="mini-avatar">{initials(row.full_name)}</span>
                     <span><strong>{row.full_name}</strong><small>{row.employee_code} · {row.branch_name || 'Chưa phân chi nhánh'}</small></span>
@@ -582,9 +671,18 @@ export default function Attendance() {
                 </td>
                 <td><strong>{row.present_days}</strong> <span className="muted-inline">ngày</span></td>
                 <td>Phép: <strong>{row.paid_leave_days}</strong>{row.unpaid_leave_days > 0 ? <> · Không phép (lương): <strong>{row.unpaid_leave_days}</strong></> : null} · Lễ: <strong>{row.holiday_days}</strong></td>
-                <td>{row.late_count > 0 ? <span className="badge warning">{row.late_count} lần</span> : <span className="badge success">Đúng giờ</span>}</td>
-                <td>{row.overtime_hours > 0 ? <strong>{row.overtime_hours}h</strong> : '0h'}</td>
                 <td>
+                  <div className="ts-anomaly-chips">
+                    {row.late_count > 0 ? <span className="badge warning">{row.late_count} lần muộn</span> : <span className="badge success">Đúng giờ</span>}
+                    {missingOutCount > 0 && <span className="badge warning">Thiếu giờ ra ({missingOutCount})</span>}
+                    {unapprovedOt > 0 && <span className="badge danger">OT chưa duyệt {unapprovedOt}h</span>}
+                  </div>
+                </td>
+                <td>
+                  {row.overtime_hours > 0 ? <strong>{row.overtime_hours}h</strong> : '0h'}
+                  {unapprovedOt > 0 && <small className="block">Chưa duyệt: {unapprovedOt}h</small>}
+                </td>
+                <td className="sticky-right">
                   <div className="ts-progress-cell">
                     <div><strong>{row.payable_work_days}</strong> / {std} ngày</div>
                     <div className="ts-progress-bar"><span style={{ width: `${pct}%` }} /></div>
@@ -599,8 +697,8 @@ export default function Attendance() {
             })}
           </tbody>
         </table>
-        {!timesheet.items.length && <Empty title="Không có dữ liệu bảng công" />}
-      </div> : <div className="table-wrap">
+        {!displayedTimesheetItems.length && <Empty title={onlyAnomalies ? 'Không có nhân sự bất thường' : 'Không có dữ liệu bảng công'} detail={onlyAnomalies ? 'Tất cả nhân sự đều đúng giờ, đủ lượt ra/vào và không có OT chưa duyệt.' : undefined} />}
+      </div> : <div className="table-wrap ts-sticky-wrap">
         <table className="timesheet-table">
           <thead>
             <tr>
@@ -617,7 +715,7 @@ export default function Attendance() {
             </tr>
           </thead>
           <tbody>
-            {timesheet.items.map(row => <tr key={row.employee_id}>
+            {displayedTimesheetItems.map(row => <tr key={row.employee_id}>
               <td className="sticky-col">
                 <strong>{row.full_name}</strong>
                 <small className="block">{row.employee_code} · {row.branch_name || '—'}</small>
@@ -644,12 +742,12 @@ export default function Attendance() {
               <td className="center-cell">{row.paid_leave_days}</td>
               <td className="center-cell">{row.holiday_days}</td>
               <td className="center-cell">{row.late_count}</td>
-              <td className="center-cell">{row.overtime_hours}</td>
+              <td className="center-cell">{row.overtime_hours}{Number(row.unapproved_ot_hours || 0) > 0 ? <small className="block" title="OT chưa duyệt">+{row.unapproved_ot_hours}h?</small> : null}</td>
               <td className="center-cell sticky-right"><strong>{row.payable_work_days}</strong></td>
             </tr>)}
           </tbody>
         </table>
-        {!timesheet.items.length && <Empty title="Không có dữ liệu bảng công" />}
+        {!displayedTimesheetItems.length && <Empty title={onlyAnomalies ? 'Không có nhân sự bất thường' : 'Không có dữ liệu bảng công'} detail={onlyAnomalies ? 'Tất cả nhân sự đều đúng giờ, đủ lượt ra/vào và không có OT chưa duyệt.' : undefined} />}
       </div>}
     </section>}
 
@@ -745,24 +843,73 @@ export default function Attendance() {
     {tab === 'adjustments' && <section className="card">
       <div className="card-head">
         <div><h3>Đơn giải trình chấm công</h3><p>Nhân viên gửi bổ sung giờ vào/ra khi quên chấm công hoặc gặp sự cố thiết bị</p></div>
+        {pendingAdjCount > 0 && <span className="count-pill">{pendingAdjCount} đơn chờ duyệt</span>}
       </div>
+      {canManage && selectedAdjIds.size > 0 && <div className="att-bulk-bar" role="region" aria-label="Duyệt hàng loạt đơn giải trình">
+        <div className="payroll-bulk-info">
+          <CheckCircle2 size={16} />
+          <strong>Đã chọn {selectedAdjIds.size} đơn chờ duyệt</strong>
+        </div>
+        <div className="payroll-bulk-actions">
+          <button type="button" className="btn primary small" disabled={bulkAdjBusy} onClick={() => bulkReviewAdjustments('approved')}>
+            <Check size={14} /> {bulkAdjBusy ? 'Đang xử lý...' : 'Duyệt đã chọn'}
+          </button>
+          <button type="button" className="btn danger small" disabled={bulkAdjBusy} onClick={() => bulkReviewAdjustments('rejected')}>
+            <X size={14} /> Từ chối đã chọn
+          </button>
+          <button type="button" className="btn ghost small" disabled={bulkAdjBusy} onClick={() => setSelectedAdjIds(new Set())}>
+            Bỏ chọn
+          </button>
+        </div>
+      </div>}
       <div className="table-wrap">
         <table>
-          <thead><tr><th>Nhân viên</th><th>Ngày công</th><th>Giờ đề nghị</th><th>Lý do</th><th>Trạng thái</th><th></th></tr></thead>
+          <thead>
+            <tr>
+              {canManage && <th className="att-check-col">
+                <input
+                  type="checkbox"
+                  aria-label="Chọn tất cả đơn giải trình đang chờ duyệt"
+                  disabled={!pendingAdjustments.length}
+                  checked={allPendingAdjSelected}
+                  ref={el => { if (el) el.indeterminate = !allPendingAdjSelected && somePendingAdjSelected; }}
+                  onChange={toggleSelectAllPendingAdj}
+                />
+              </th>}
+              <th>Nhân viên</th>
+              <th>Ngày công</th>
+              <th>Giờ đề nghị</th>
+              <th>Lý do</th>
+              <th>Trạng thái</th>
+              <th></th>
+            </tr>
+          </thead>
           <tbody>
-            {adjustments.map(a => <tr key={a.id}>
-              <td><strong>{a.employee_name}</strong><small className="block">{a.employee_code}</small></td>
-              <td>{fmtDate(a.work_date)}</td>
-              <td>{a.requested_check_in} – {a.requested_check_out}</td>
-              <td>{a.reason}</td>
-              <td><Badge value={a.status} /></td>
-              <td>
-                {a.status === 'pending' && canManage && <div className="inline-actions">
-                  <button type="button" className="icon-btn success" onClick={() => reviewAdjustment(a.id, 'approved')}><Check size={16} /></button>
-                  <button type="button" className="icon-btn danger" onClick={() => reviewAdjustment(a.id, 'rejected')}><X size={16} /></button>
-                </div>}
-              </td>
-            </tr>)}
+            {adjustments.map(a => {
+              const isPending = a.status === 'pending';
+              const isChecked = isPending && selectedAdjIds.has(String(a.id));
+              return <tr key={a.id} className={isChecked ? 'payroll-row-selected' : ''}>
+                {canManage && <td className="att-check-col">
+                  {isPending ? <input
+                    type="checkbox"
+                    checked={isChecked}
+                    onChange={() => toggleAdjSelection(a.id)}
+                    aria-label={`Chọn đơn của ${a.employee_name}`}
+                  /> : null}
+                </td>}
+                <td><strong>{a.employee_name}</strong><small className="block">{a.employee_code}</small></td>
+                <td>{fmtDate(a.work_date)}</td>
+                <td>{a.requested_check_in} – {a.requested_check_out}</td>
+                <td>{a.reason}</td>
+                <td><Badge value={a.status} /></td>
+                <td>
+                  {isPending && canManage && <div className="inline-actions">
+                    <button type="button" className="icon-btn success" aria-label={`Duyệt đơn của ${a.employee_name}`} onClick={() => reviewAdjustment(a.id, 'approved')}><Check size={16} /></button>
+                    <button type="button" className="icon-btn danger" aria-label={`Từ chối đơn của ${a.employee_name}`} onClick={() => reviewAdjustment(a.id, 'rejected')}><X size={16} /></button>
+                  </div>}
+                </td>
+              </tr>;
+            })}
           </tbody>
         </table>
         {!adjustments.length && <Empty title="Chưa có đơn giải trình công" />}

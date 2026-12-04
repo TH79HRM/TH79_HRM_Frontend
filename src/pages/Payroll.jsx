@@ -1,12 +1,15 @@
-import {useEffect,useMemo,useState} from 'react';
+import {Fragment,useEffect,useMemo,useRef,useState} from 'react';
 import {
-  Calculator,CalendarDays,CheckCircle2,Eye,History,Info,Lock,Plus,RefreshCw,
-  RotateCcw,Save,Search,Settings2,ShieldCheck,TriangleAlert,Unlock,UsersRound,WalletCards
+  AlertTriangle,ArrowDown,ArrowUp,ArrowUpDown,Banknote,Bookmark,Building2,Calculator,
+  CalendarDays,Check,CheckCircle2,ChevronDown,ChevronLeft,ChevronRight,Columns3,Download,
+  Eye,FileCheck2,FileSpreadsheet,History,Info,Layers,Lock,MessageSquareWarning,Plus,
+  RefreshCw,RotateCcw,Save,Search,Settings2,ShieldCheck,Trash2,TriangleAlert,Unlock,
+  UsersRound,WalletCards,X
 } from 'lucide-react';
-import {api} from '../lib/api';
+import {api,apiUrl} from '../lib/api';
 import {Loading,PageHeader,Modal,Empty,Toast} from '../components/ui';
 import PayslipModal from '../components/PayslipModal';
-import {fmtDate,money} from '../lib/format';
+import {fmtDate,initials,money} from '../lib/format';
 import {useAuth} from '../hooks/useAuth';
 import {isValidNumber} from '../lib/validation';
 
@@ -32,8 +35,39 @@ const PERIOD_STATUS_META={
   closed:{label:'Đã khóa',tone:'danger'}
 };
 
+const SI_EXEMPT_LABELS={
+  no_work:'Không phát sinh công',
+  probation:'Thử việc',
+  external_si:'Đóng BH nơi khác / chưa đóng',
+  zero_base:'Mức đóng BH = 0 ₫',
+  unpaid_14_days:'Nghỉ ≥ 14 ngày không lương (K5 Đ33)'
+};
+
+const FEEDBACK_META={
+  confirmed:{label:'Đã xác nhận',tone:'success'},
+  disputed:{label:'Đang khiếu nại',tone:'danger'},
+  resolved:{label:'Đã xử lý',tone:'info'}
+};
+
 const LOCKED_STATUSES=['approved','paid','closed'];
 const UNLOCKABLE_STATUSES=['attendance_locked','calculated','approved','paid','closed'];
+const SAVED_VIEWS_KEY='th79_payroll_views_v1';
+
+const DEFAULT_OPTIONAL_COLS={
+  allowances:false,
+  overtime:false,
+  advance_penalty:false,
+  employer_si:false,
+  feedback:true
+};
+
+const OPTIONAL_COL_OPTIONS=[
+  {key:'allowances',label:'Phụ cấp kỳ này'},
+  {key:'overtime',label:'Tăng ca (OT)'},
+  {key:'advance_penalty',label:'Tạm ứng & Phạt'},
+  {key:'employer_si',label:'BH doanh nghiệp đóng'},
+  {key:'feedback',label:'Phản hồi nhân viên'}
+];
 
 const LEGAL_DEFAULTS_2026={
   effective_year:2026,
@@ -101,6 +135,7 @@ const AUDIT_ACTION_LABELS={
   transition:'Chuyển trạng thái kỳ',
   unlock:'Mở khóa kỳ lương',
   update_settings:'Cập nhật mặc định pháp lý',
+  resolve_dispute:'Xử lý khiếu nại phiếu lương',
   delete:'Xóa kỳ lương'
 };
 
@@ -117,6 +152,124 @@ function fmtDateTime(value){
 function PeriodStatusBadge({status}){
   const meta=PERIOD_STATUS_META[status]||{label:status||'Nháp',tone:'neutral'};
   return <span className={`badge ${meta.tone}`}>{meta.label}</span>;
+}
+
+function itemKey(item){
+  return String(item?.manage_id||item?.id||item?._id||item?.employee_id||'');
+}
+
+function getDepartmentName(item){
+  const dept=String(item?.employee?.department_name||item?.department_name||'').trim();
+  return dept||'Chưa phân phòng ban';
+}
+
+function getEmploymentStatus(item){
+  return String(item?.employee?.employment_status||item?.employment_status||'active').toLowerCase();
+}
+
+function getEmployerInsuranceTotal(item){
+  if(item?.employer_insurance_total!==undefined&&item?.employer_insurance_total!==null){
+    return Number(item.employer_insurance_total)||0;
+  }
+  return (Number(item?.employer_social_insurance)||0)+(Number(item?.employer_health_insurance)||0)+(Number(item?.employer_unemployment_insurance)||0);
+}
+
+function getEffectiveAllowance(item){
+  if(item?.effective_allowance!==undefined&&item?.effective_allowance!==null){
+    return Number(item.effective_allowance)||0;
+  }
+  return (Number(item?.actual_work_days)||0)<=0?0:(Number(item?.allowance_total)||0);
+}
+
+function readSavedViews(){
+  try{
+    const parsed=JSON.parse(localStorage.getItem(SAVED_VIEWS_KEY)||'[]');
+    return Array.isArray(parsed)?parsed:[];
+  }catch{
+    return [];
+  }
+}
+
+function computeMomDelta(currentVal,prevVal,prevPeriod,isCount=false){
+  if(!prevPeriod)return {text:'Chưa có kỳ trước',dir:'neutral'};
+  const prevLabel=`${String(prevPeriod.salary_month||'').padStart(2,'0')}/${prevPeriod.salary_year||''}`;
+  const cur=Number(currentVal)||0;
+  const prev=Number(prevVal)||0;
+  if(isCount){
+    const diff=cur-prev;
+    if(diff===0)return {text:`Không đổi so với ${prevLabel}`,dir:'neutral'};
+    return {
+      text:`${diff>0?'+':''}${diff} NV so với ${prevLabel}`,
+      dir:diff>0?'up':'down'
+    };
+  }
+  if(prev<=0){
+    if(cur<=0)return {text:`0,0% so với ${prevLabel}`,dir:'neutral'};
+    return {text:`Mới phát sinh (kỳ ${prevLabel}: 0 ₫)`,dir:'up'};
+  }
+  const pct=((cur-prev)/prev)*100;
+  const formatted=Math.abs(pct).toFixed(1).replace('.',',');
+  if(Math.abs(pct)<0.05)return {text:`0,0% so với ${prevLabel}`,dir:'neutral'};
+  return {
+    text:`${pct>0?'+':'-'}${formatted}% so với ${prevLabel}`,
+    dir:pct>0?'up':'down'
+  };
+}
+
+function exportPayrollCsv(rows,filename){
+  const headers=[
+    'STT','Mã NV','Họ và tên','Phòng ban','Chức vụ','Trạng thái',
+    'Lương áp dụng','Ngày công','Công chuẩn','Phụ cấp','Giờ OT','Tiền OT',
+    'Thưởng','Thu nhập khác','Tổng Gross','BHXH NLĐ','BHYT NLĐ','BHTN NLĐ',
+    'Thuế TNCN','Tạm ứng','Phạt đi muộn','Khấu trừ khác','Tổng khấu trừ',
+    'Thực lãnh','BH DN đóng','Phản hồi NV','Ghi chú'
+  ];
+  const esc=v=>`"${String(v??'').replace(/"/g,'""')}"`;
+  const lines=[
+    headers.map(esc).join(','),
+    ...rows.map((item,idx)=>{
+      const e=item.employee||{};
+      const rawNet=(Number(item.gross_salary)||0)-(Number(item.total_deduction)||0);
+      const displayNet=Math.max(0,Number(item.net_salary??rawNet)||0);
+      const fb=FEEDBACK_META[item.payslip_feedback_status]?.label||'Chưa phản hồi';
+      return [
+        idx+1,
+        e.employee_code||`NV-${item.employee_id}`,
+        e.full_name||`NV #${item.employee_id}`,
+        getDepartmentName(item),
+        e.position_name||item.position_name||'',
+        getEmploymentStatus(item)==='probation'?'Thử việc':'Chính thức',
+        Number(item.applied_salary)||0,
+        Number(item.actual_work_days)||0,
+        Number(item.standard_work_days)||26,
+        getEffectiveAllowance(item),
+        Number(item.overtime_hours)||0,
+        Number(item.overtime_pay)||0,
+        Number(item.bonus)||0,
+        Number(item.other_income)||0,
+        Number(item.gross_salary)||0,
+        Number(item.social_insurance_employee)||0,
+        Number(item.health_insurance_employee)||0,
+        Number(item.unemployment_insurance_employee)||0,
+        Number(item.personal_income_tax)||0,
+        Number(item.advance_deduction)||0,
+        Number(item.late_penalty)||0,
+        Number(item.other_deduction)||0,
+        Number(item.total_deduction)||0,
+        displayNet,
+        getEmployerInsuranceTotal(item),
+        fb,
+        item.note||''
+      ].map(esc).join(',');
+    })
+  ];
+  const blob=new Blob([`\uFEFF${lines.join('\r\n')}`],{type:'text/csv;charset=utf-8;'});
+  const url=URL.createObjectURL(blob);
+  const a=document.createElement('a');
+  a.href=url;
+  a.download=filename;
+  a.click();
+  URL.revokeObjectURL(url);
 }
 
 export default function Payroll(){
@@ -137,14 +290,60 @@ export default function Payroll(){
   const [auditState,setAuditState]=useState({loading:false,error:'',items:[]});
   const [confirmDialog,setConfirmDialog]=useState(null);
   const [payslip,setPayslip]=useState(null);
-  const [editItem,setEditItem]=useState(null);
+  const [drawerItemId,setDrawerItemId]=useState(null);
   const [busy,setBusy]=useState(false);
   const [toast,setToast]=useState(null);
+
+  // Phase 7.1 Filters, Grouping, Sorting, Saved Views, Column Picker, Pagination, Selection
   const [query,setQuery]=useState('');
+  const [deptFilter,setDeptFilter]=useState('');
+  const [empStatusFilter,setEmpStatusFilter]=useState('all');
   const [modeFilter,setModeFilter]=useState('all');
+  const [alertFilter,setAlertFilter]=useState('');
+  const [groupByDept,setGroupByDept]=useState(false);
+  const [collapsedDepts,setCollapsedDepts]=useState(()=>new Set());
+  const [sortState,setSortState]=useState({key:'full_name',dir:'asc'});
+  const [showCols,setShowCols]=useState(()=>({...DEFAULT_OPTIONAL_COLS}));
+  const [pageSize,setPageSize]=useState(25);
+  const [page,setPage]=useState(1);
+  const [selectedIds,setSelectedIds]=useState(()=>new Set());
+
+  // Popovers & Saved views
+  const [savedViews,setSavedViews]=useState(()=>readSavedViews());
+  const [activeViewId,setActiveViewId]=useState('');
+  const [openSaveViewModal,setOpenSaveViewModal]=useState(false);
+  const [newViewName,setNewViewName]=useState('');
+  const [openColMenu,setOpenColMenu]=useState(false);
+  const [openExportMenu,setOpenExportMenu]=useState(false);
+
+  const colMenuRef=useRef(null);
+  const exportMenuRef=useRef(null);
 
   const notify=(message,tone='success')=>setToast({message,tone,key:Date.now()});
   useEffect(()=>{if(!toast)return;const t=setTimeout(()=>setToast(null),3800);return()=>clearTimeout(t)},[toast]);
+
+  // Close popovers on outside click / Esc
+  useEffect(()=>{
+    if(!openColMenu&&!openExportMenu)return;
+    const onDocDown=e=>{
+      if(openColMenu&&colMenuRef.current&&!colMenuRef.current.contains(e.target))setOpenColMenu(false);
+      if(openExportMenu&&exportMenuRef.current&&!exportMenuRef.current.contains(e.target))setOpenExportMenu(false);
+    };
+    const onKey=e=>{
+      if(e.key==='Escape'){setOpenColMenu(false);setOpenExportMenu(false);}
+    };
+    document.addEventListener('mousedown',onDocDown);
+    document.addEventListener('keydown',onKey);
+    return()=>{document.removeEventListener('mousedown',onDocDown);document.removeEventListener('keydown',onKey);};
+  },[openColMenu,openExportMenu]);
+
+  // Close slide-over drawer on Esc
+  useEffect(()=>{
+    if(!drawerItemId)return;
+    const onKey=e=>{if(e.key==='Escape')setDrawerItemId(null);};
+    document.addEventListener('keydown',onKey);
+    return()=>document.removeEventListener('keydown',onKey);
+  },[drawerItemId]);
 
   const loadSettings=async()=>{
     try{
@@ -173,6 +372,9 @@ export default function Payroll(){
     setDetail(null);
     setDetailLoading(true);
     setDetailError('');
+    setSelectedIds(new Set());
+    setDrawerItemId(null);
+    setPage(1);
     api(`/payroll/periods/${encodeURIComponent(activeId)}`).then(r=>{
       if(!active)return;
       setDetail(r);
@@ -204,6 +406,45 @@ export default function Payroll(){
   const isLocked=LOCKED_STATUSES.includes(periodStatus);
   const canUnlock=UNLOCKABLE_STATUSES.includes(periodStatus);
 
+  // Previous chronological period for MoM delta
+  const previousPeriod=useMemo(()=>{
+    if(!period||!periods.length)return null;
+    const curOrd=(Number(period.salary_year)||0)*100+(Number(period.salary_month)||0);
+    const earlier=periods
+      .filter(p=>{
+        const ord=(Number(p.salary_year)||0)*100+(Number(p.salary_month)||0);
+        return periodKey(p)!==periodKey(period)&&ord>0&&ord<curOrd;
+      })
+      .sort((a,b)=>((Number(b.salary_year)||0)*100+(Number(b.salary_month)||0))-((Number(a.salary_year)||0)*100+(Number(a.salary_month)||0)));
+    return earlier[0]||null;
+  },[period,periods]);
+
+  // Alert summary counts
+  const alertCounts=useMemo(()=>{
+    let missingWorkCount=0;
+    let missingSalaryCount=0;
+    let manualCount=0;
+    let warningCount=0;
+    let disputeCount=0;
+    for(const x of items){
+      if((Number(x.actual_work_days)||0)<=0)missingWorkCount++;
+      if((Number(x.applied_salary)||0)<=0)missingSalaryCount++;
+      if(Boolean(x.manual_deductions)||manualDeductionFields(x).length>0)manualCount++;
+      const deficit=(Number(x.negative_net_deficit)||0)>0||((Number(x.gross_salary)||0)-(Number(x.total_deduction)||0)<0);
+      if(Boolean(x.below_si_floor)||deficit)warningCount++;
+      if(x.payslip_feedback_status==='disputed')disputeCount++;
+    }
+    return {missingWorkCount,missingSalaryCount,manualCount,warningCount,disputeCount};
+  },[items]);
+
+  // Unique departments for filter dropdown
+  const departmentOptions=useMemo(()=>{
+    const set=new Set();
+    for(const item of items)set.add(getDepartmentName(item));
+    return [...set].sort((a,b)=>a.localeCompare(b,'vi'));
+  },[items]);
+
+  // Filtered items
   const filteredItems=useMemo(()=>{
     const q=query.trim().toLowerCase();
     return items.filter(item=>{
@@ -211,10 +452,95 @@ export default function Payroll(){
       const isManual=Boolean(item.manual_deductions)||manualDeductionFields(item).length>0;
       if(modeFilter==='manual'&&!isManual)return false;
       if(modeFilter==='auto'&&isManual)return false;
+      if(deptFilter&&getDepartmentName(item)!==deptFilter)return false;
+      if(empStatusFilter!=='all'){
+        const st=getEmploymentStatus(item);
+        if(empStatusFilter==='probation'&&st!=='probation')return false;
+        if(empStatusFilter==='active'&&st==='probation')return false;
+      }
+      if(alertFilter==='missing_work'&&(Number(item.actual_work_days)||0)>0)return false;
+      if(alertFilter==='missing_salary'&&(Number(item.applied_salary)||0)>0)return false;
+      if(alertFilter==='manual'&&!isManual)return false;
+      if(alertFilter==='warning'){
+        const hasWarn=Boolean(item.below_si_floor)||(Number(item.negative_net_deficit)||0)>0||((Number(item.gross_salary)||0)-(Number(item.total_deduction)||0)<0);
+        if(!hasWarn)return false;
+      }
+      if(alertFilter==='disputed'&&item.payslip_feedback_status!=='disputed')return false;
       if(!q)return true;
-      return `${e.full_name||''} ${e.employee_code||''} ${e.position_name||''} ${e.department_name||''} ${e.branch_name||''}`.toLowerCase().includes(q);
+      return `${e.full_name||''} ${e.employee_code||''} ${e.position_name||item.position_name||''} ${e.department_name||item.department_name||''} ${e.branch_name||item.branch_name||''}`.toLowerCase().includes(q);
     });
-  },[items,query,modeFilter]);
+  },[items,query,deptFilter,empStatusFilter,modeFilter,alertFilter]);
+
+  // Sorted items
+  const sortedItems=useMemo(()=>{
+    const list=[...filteredItems];
+    const mul=sortState.dir==='desc'?-1:1;
+    list.sort((a,b)=>{
+      if(groupByDept){
+        const da=getDepartmentName(a);
+        const db=getDepartmentName(b);
+        const cmpDept=da.localeCompare(db,'vi');
+        if(cmpDept!==0)return cmpDept;
+      }
+      if(sortState.key==='full_name'){
+        const na=String(a.employee?.full_name||`NV #${a.employee_id}`);
+        const nb=String(b.employee?.full_name||`NV #${b.employee_id}`);
+        return na.localeCompare(nb,'vi')*mul;
+      }
+      const va=sortState.key==='net_salary'
+        ?Math.max(0,Number(a.net_salary??((Number(a.gross_salary)||0)-(Number(a.total_deduction)||0)))||0)
+        :(Number(a[sortState.key])||0);
+      const vb=sortState.key==='net_salary'
+        ?Math.max(0,Number(b.net_salary??((Number(b.gross_salary)||0)-(Number(b.total_deduction)||0)))||0)
+        :(Number(b[sortState.key])||0);
+      if(va!==vb)return (va-vb)*mul;
+      return String(a.employee?.full_name||'').localeCompare(String(b.employee?.full_name||''),'vi');
+    });
+    return list;
+  },[filteredItems,sortState,groupByDept]);
+
+  // Department subtotals (computed across all filtered items)
+  const deptSubtotals=useMemo(()=>{
+    const map=new Map();
+    for(const item of sortedItems){
+      const dept=getDepartmentName(item);
+      const cur=map.get(dept)||{count:0,gross:0,net:0};
+      const rawNet=(Number(item.gross_salary)||0)-(Number(item.total_deduction)||0);
+      cur.count+=1;
+      cur.gross+=Number(item.gross_salary)||0;
+      cur.net+=Math.max(0,Number(item.net_salary??rawNet)||0);
+      map.set(dept,cur);
+    }
+    return map;
+  },[sortedItems]);
+
+  // Pagination
+  const totalPages=Math.max(1,Math.ceil(sortedItems.length/pageSize));
+  const safePage=Math.min(page,totalPages);
+  useEffect(()=>{if(page>totalPages)setPage(totalPages)},[page,totalPages]);
+  const pageStart=(safePage-1)*pageSize;
+  const pageItems=useMemo(()=>sortedItems.slice(pageStart,pageStart+pageSize),[sortedItems,pageStart,pageSize]);
+
+  // Group current page items by department when groupByDept is enabled
+  const groupedPageSections=useMemo(()=>{
+    if(!groupByDept)return null;
+    const groups=[];
+    const idxMap=new Map();
+    for(const item of pageItems){
+      const dept=getDepartmentName(item);
+      if(!idxMap.has(dept)){
+        idxMap.set(dept,groups.length);
+        groups.push({dept,rows:[]});
+      }
+      groups[idxMap.get(dept)].rows.push(item);
+    }
+    return groups;
+  },[groupByDept,pageItems]);
+
+  const activeDrawerItem=useMemo(
+    ()=>drawerItemId?items.find(x=>itemKey(x)===drawerItemId)||null:null,
+    [drawerItemId,items]
+  );
 
   const reconciliation=useMemo(()=>{
     const totalGross=Number(period?.total_gross??items.reduce((s,x)=>s+(Number(x.gross_salary)||0),0))||0;
@@ -331,6 +657,49 @@ export default function Payroll(){
     );
   };
 
+  const resolveDispute=async(item,note='')=>{
+    const id=item.manage_id||item.id;
+    if(!id)return;
+    await runAction(
+      ()=>api(`/payroll/periods/${encodeURIComponent(activeId)}/items/${encodeURIComponent(id)}/resolve-dispute`,{method:'POST',body:JSON.stringify({note})}),
+      `Đã đánh dấu xử lý khiếu nại của ${item.employee?.full_name||'nhân viên'}.`
+    );
+  };
+
+  const bulkRecalculateSelected=()=>{
+    const targets=items.filter(x=>selectedIds.has(itemKey(x)));
+    if(!targets.length||isLocked)return;
+    setConfirmDialog({
+      title:`Tính lại ${targets.length} nhân sự đã chọn`,
+      message:`Hệ thống sẽ đặt lại BHXH/BHYT/BHTN và Thuế TNCN của ${targets.length} nhân sự đã chọn về chế độ tính tự động theo cấu hình pháp lý kỳ hiện tại.`,
+      confirmLabel:`Tính lại (${targets.length})`,
+      tone:'primary',
+      onConfirm:async()=>{
+        setBusy(true);
+        let okCount=0;
+        let failCount=0;
+        try{
+          for(const target of targets){
+            const id=target.manage_id||target.id;
+            if(!id){failCount++;continue;}
+            try{
+              await api(`/payroll/periods/${encodeURIComponent(activeId)}/items/${encodeURIComponent(id)}`,{
+                method:'PUT',
+                body:JSON.stringify({force_auto:true,manual_deductions:false,reason:'Tính lại hàng loạt mục đã chọn'})
+              });
+              okCount++;
+            }catch{failCount++;}
+          }
+          await reloadDetail();
+          setSelectedIds(new Set());
+          notify(failCount?`Đã tính lại ${okCount}/${targets.length} nhân sự (${failCount} lỗi).`:`Đã tính lại tự động cho ${okCount} nhân sự đã chọn.`,failCount?'error':'success');
+        }finally{
+          setBusy(false);
+        }
+      }
+    });
+  };
+
   const openAuditModal=async()=>{
     if(!activeId)return;
     setOpenAudit(true);
@@ -356,6 +725,127 @@ export default function Payroll(){
     }catch(e){notify(e.message,'error')}
   };
 
+  // Sorting, Selection, Views helpers
+  const toggleSort=key=>{
+    setSortState(prev=>prev.key===key?{key,dir:prev.dir==='asc'?'desc':'asc'}:{key,dir:key==='full_name'?'asc':'desc'});
+    setPage(1);
+  };
+
+  const toggleAlertFilter=key=>{
+    setAlertFilter(prev=>prev===key?'':key);
+    setPage(1);
+  };
+
+  const toggleSelectOne=id=>{
+    setSelectedIds(prev=>{
+      const next=new Set(prev);
+      if(next.has(id))next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const allPageSelected=pageItems.length>0&&pageItems.every(x=>selectedIds.has(itemKey(x)));
+  const somePageSelected=pageItems.some(x=>selectedIds.has(itemKey(x)));
+  const toggleSelectPage=()=>{
+    setSelectedIds(prev=>{
+      const next=new Set(prev);
+      if(allPageSelected){
+        pageItems.forEach(x=>next.delete(itemKey(x)));
+      }else{
+        pageItems.forEach(x=>next.add(itemKey(x)));
+      }
+      return next;
+    });
+  };
+
+  const toggleDeptCollapse=dept=>{
+    setCollapsedDepts(prev=>{
+      const next=new Set(prev);
+      if(next.has(dept))next.delete(dept);
+      else next.add(dept);
+      return next;
+    });
+  };
+
+  const applySavedView=viewId=>{
+    setActiveViewId(viewId);
+    if(!viewId){
+      setQuery('');
+      setDeptFilter('');
+      setEmpStatusFilter('all');
+      setModeFilter('all');
+      setAlertFilter('');
+      setGroupByDept(false);
+      setSortState({key:'full_name',dir:'asc'});
+      setShowCols({...DEFAULT_OPTIONAL_COLS});
+      setPageSize(25);
+      setPage(1);
+      return;
+    }
+    const found=savedViews.find(v=>v.id===viewId);
+    if(!found)return;
+    setQuery(found.query||'');
+    setDeptFilter(found.deptFilter||'');
+    setEmpStatusFilter(found.empStatusFilter||'all');
+    setModeFilter(found.modeFilter||'all');
+    setAlertFilter(found.alertFilter||'');
+    setGroupByDept(Boolean(found.groupByDept));
+    setSortState(found.sortState||{key:'full_name',dir:'asc'});
+    setShowCols({...DEFAULT_OPTIONAL_COLS,...(found.showCols||{})});
+    setPageSize(Number(found.pageSize)||25);
+    setPage(1);
+    notify(`Đã áp dụng chế độ xem "${found.name}".`);
+  };
+
+  const saveCurrentView=e=>{
+    e.preventDefault();
+    const name=newViewName.trim();
+    if(!name)return;
+    const entry={
+      id:`view_${Date.now()}`,
+      name,
+      query,
+      deptFilter,
+      empStatusFilter,
+      modeFilter,
+      alertFilter,
+      groupByDept,
+      sortState,
+      showCols,
+      pageSize
+    };
+    const next=[...savedViews.filter(v=>v.name.toLowerCase()!==name.toLowerCase()),entry];
+    setSavedViews(next);
+    setActiveViewId(entry.id);
+    try{localStorage.setItem(SAVED_VIEWS_KEY,JSON.stringify(next));}catch{}
+    setNewViewName('');
+    setOpenSaveViewModal(false);
+    notify(`Đã lưu chế độ xem "${name}".`);
+  };
+
+  const deleteActiveView=()=>{
+    if(!activeViewId)return;
+    const target=savedViews.find(v=>v.id===activeViewId);
+    const next=savedViews.filter(v=>v.id!==activeViewId);
+    setSavedViews(next);
+    setActiveViewId('');
+    try{localStorage.setItem(SAVED_VIEWS_KEY,JSON.stringify(next));}catch{}
+    if(target)notify(`Đã xóa chế độ xem "${target.name}".`);
+  };
+
+  const resetAllFilters=()=>{
+    setQuery('');
+    setDeptFilter('');
+    setEmpStatusFilter('all');
+    setModeFilter('all');
+    setAlertFilter('');
+    setActiveViewId('');
+    setPage(1);
+  };
+
+  const hasActiveFilters=Boolean(query.trim()||deptFilter||empStatusFilter!=='all'||modeFilter!=='all'||alertFilter);
+
   if(!summary)return <Loading/>;
   const activeSettings=detail?.settings||globalSettings||LEGAL_DEFAULTS_2026;
   const periodSnapshotRaw=period?.settings_snapshot||period?.payroll_settings_snapshot||detail?.settings_snapshot||activeSettings;
@@ -363,11 +853,26 @@ export default function Payroll(){
   const periodVersionLabel=period?.settings_snapshot?.version||period?.payroll_settings_snapshot?.version||settingsSnapshot.version||activeSettings?.version||LEGAL_DEFAULTS_2026.version;
   const settingVersions=extractSettingsVersions(activeSettings,detail);
 
+  const kpiStatusTag=isDraft
+    ?{label:'Nháp / Tạm tính',tone:'warning'}
+    :isLocked
+      ?{label:'Đã chốt',tone:'success'}
+      :{label:(PERIOD_STATUS_META[periodStatus]?.label||'Đang xử lý'),tone:'neutral'};
+
+  const headcountDelta=computeMomDelta(items.length,previousPeriod?.total_employee,previousPeriod,true);
+  const grossDelta=computeMomDelta(reconciliation.totalGross,previousPeriod?.total_gross,previousPeriod);
+  const deductionDelta=computeMomDelta(reconciliation.totalDeduction,previousPeriod?.total_deduction,previousPeriod);
+  const netDelta=computeMomDelta(reconciliation.totalNet,previousPeriod?.total_net,previousPeriod);
+
+  const visibleOptionalCount=OPTIONAL_COL_OPTIONS.filter(c=>showCols[c.key]).length;
+  const totalTableCols=8+visibleOptionalCount; // checkbox + emp + applied + days + gross + deduction + net + actions + optional
+  const periodExportCode=formatPeriodCode(period||'').replace(/[^A-Za-z0-9_-]/g,'_');
+
   return <>
     {toast&&<Toast key={toast.key} message={toast.message} tone={toast.tone} onClose={()=>setToast(null)}/>}
     <PageHeader title="Bảng lương & phiếu lương" subtitle="Tự động lấy nhân sự và cấu hình lương, kế toán nhập ngày công rồi hệ thống tính gross, khấu trừ và thực lãnh." actions={<>
-      {(has('payroll.view')||canManage)&&<button className="btn ghost" onClick={()=>{loadSettings();setOpenSettings(true)}}><Settings2/> Mặc định pháp lý 2026</button>}
-      {canManage&&<button className="btn primary" onClick={()=>setOpenPeriod(true)}><Plus/> Tạo kỳ lương</button>}
+      {(has('payroll.view')||canManage)&&<button type="button" className="btn ghost" onClick={()=>{loadSettings();setOpenSettings(true)}}><Settings2/> Mặc định pháp lý 2026</button>}
+      {canManage&&<button type="button" className="btn primary" onClick={()=>setOpenPeriod(true)}><Plus/> Tạo kỳ lương</button>}
     </>}/>
 
     <section className="payroll-period-strip" style={{maxWidth:'100%',minWidth:0}}>
@@ -388,7 +893,7 @@ export default function Payroll(){
     </section>
 
     {!periods.length&&<section className="card" style={{padding:'36px 24px',textAlign:'center',display:'flex',flexDirection:'column',alignItems:'center',gap:12}}>
-      <div style={{width:52,height:52,borderRadius:14,background:'#eff6ff',color:'#2563eb',display:'grid',placeItems:'center'}}><WalletCards size={24}/></div>
+      <div style={{width:52,height:52,borderRadius:14,background:'var(--primary-soft)',color:'var(--primary)',display:'grid',placeItems:'center'}}><WalletCards size={24}/></div>
       <div>
         <h3 style={{margin:'0 0 6px',fontSize:17}}>Chưa có kỳ lương nào</h3>
         <p style={{margin:0,color:'var(--muted)',fontSize:13.5,maxWidth:460}}>Tạo kỳ lương đầu tiên để hệ thống tự động nạp danh sách nhân sự, đồng bộ công &amp; OT và tính toán bảng lương.</p>
@@ -396,7 +901,7 @@ export default function Payroll(){
       {canManage&&<button type="button" className="btn primary" onClick={()=>setOpenPeriod(true)}><Plus size={16}/> Tạo kỳ lương đầu tiên</button>}
     </section>}
 
-    {activeId&&detailLoading&&!period&&<Loading label="Đang tải chi tiết kỳ lương..."/>}
+    {activeId&&detailLoading&&!period&&<PayrollSkeleton/>}
 
     {activeId&&!detailLoading&&detailError&&!period&&<section className="card" style={{padding:'28px 20px',textAlign:'center',display:'flex',flexDirection:'column',alignItems:'center',gap:12}}>
       <Empty title="Không thể tải chi tiết kỳ lương" detail={detailError}/>
@@ -405,21 +910,51 @@ export default function Payroll(){
 
     {period&&<>
       <section className="payroll-summary-grid">
-        <PayrollStat label="Nhân sự" value={items.length} icon={UsersRound} tone="info"/>
-        <PayrollStat label={isDraft?'Tổng Gross (Tạm tính)':'Tổng Gross'} value={money(reconciliation.totalGross)} icon={WalletCards} tone="primary"/>
-        <PayrollStat label="Khấu trừ" value={money(reconciliation.totalDeduction)} icon={Calculator} tone="warning"/>
-        <PayrollStat label={isDraft?'Thực lãnh (Tạm tính)':'Thực lãnh'} value={money(reconciliation.totalNet)} icon={Save} tone="success"/>
+        <PayrollStat
+          label="Nhân sự"
+          value={items.length}
+          icon={UsersRound}
+          tone="info"
+          tip="Tổng số nhân sự đang có dòng lương trong kỳ hiện tại."
+          delta={headcountDelta}
+        />
+        <PayrollStat
+          label="Tổng Gross"
+          value={money(reconciliation.totalGross)}
+          icon={WalletCards}
+          tone="primary"
+          statusTag={kpiStatusTag}
+          tip="Gross = Lương theo ngày công + Phụ cấp hiệu lực + Tiền tăng ca (OT) + Thưởng + Thu nhập khác."
+          delta={grossDelta}
+        />
+        <PayrollStat
+          label="Khấu trừ"
+          value={money(reconciliation.totalDeduction)}
+          icon={Calculator}
+          tone="warning"
+          tip="Khấu trừ = BHXH (8%) + BHYT (1,5%) + BHTN (1%) + Thuế TNCN + Tạm ứng + Phạt đi muộn + Khấu trừ khác."
+          delta={deductionDelta}
+        />
+        <PayrollStat
+          label="Thực lãnh"
+          value={money(reconciliation.totalNet)}
+          icon={Save}
+          tone="success"
+          statusTag={kpiStatusTag}
+          tip="Thực lãnh = max(0, Tổng Gross − Tổng khấu trừ). Trường hợp khấu trừ vượt Gross được giới hạn tối thiểu 0 ₫."
+          delta={netDelta}
+        />
       </section>
 
-      {isDraft&&<div className="payroll-policy-note" role="status" style={{borderColor:'#fcd34d',background:'#fffbeb',color:'#92400e'}}>
-        <TriangleAlert style={{color:'#d97706'}}/>
+      {isDraft&&<div className="payroll-policy-note payroll-banner-draft" role="status">
+        <TriangleAlert/>
         <span>
           <strong>Tạm tính (Chưa chốt công):</strong> Bảng lương đang ở trạng thái nháp và chưa chính thức. Số liệu Gross / Thực lãnh chỉ mang tính tạm tính, chưa phát hành tới nhân viên cho đến khi hoàn tất chốt công và duyệt bảng lương.
         </span>
       </div>}
 
-      {isLocked&&<div className="payroll-policy-note" role="status" style={{borderColor:'#cbd5e1',background:'#f8fafc',color:'#334155'}}>
-        <Lock style={{color:'#475569'}}/>
+      {isLocked&&<div className="payroll-policy-note payroll-banner-locked" role="status">
+        <Lock/>
         <span>
           <strong>Kỳ lương đã khóa chỉnh sửa ({(PERIOD_STATUS_META[periodStatus]||{}).label||periodStatus}):</strong> Dữ liệu ngày công, khấu trừ và đồng bộ đang được khóa để bảo toàn kỳ lương. Nếu cần điều chỉnh, hãy bấm <strong>Mở khóa</strong> và nhập lý do bắt buộc.
         </span>
@@ -444,6 +979,41 @@ export default function Payroll(){
           <div className="payroll-tools">
             <span className="internal-data" title="Phiên bản cấu hình pháp lý áp dụng cho kỳ lương">{periodVersionLabel}</span>
             <button type="button" className="btn ghost small" onClick={openAuditModal}><History size={15}/> Nhật ký thay đổi</button>
+
+            {items.length>0&&<div className="payroll-menu-wrap" ref={exportMenuRef}>
+              <button
+                type="button"
+                className="btn ghost small"
+                aria-expanded={openExportMenu}
+                aria-haspopup="menu"
+                onClick={()=>setOpenExportMenu(v=>!v)}
+              >
+                <Download size={15}/> Xuất dữ liệu <ChevronDown size={14}/>
+              </button>
+              {openExportMenu&&<div className="payroll-popover payroll-export-menu" role="menu">
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={()=>{
+                    setOpenExportMenu(false);
+                    exportPayrollCsv(sortedItems,`TH79_BangLuong_${periodExportCode}.csv`);
+                    notify(`Đã xuất bảng lương (${sortedItems.length} nhân sự).`);
+                  }}
+                >
+                  <FileSpreadsheet size={15}/>
+                  <span><strong>Xuất Excel bảng lương</strong><small>Tệp CSV UTF-8 mở trực tiếp bằng Excel ({sortedItems.length} NV)</small></span>
+                </button>
+                <a
+                  role="menuitem"
+                  href={apiUrl(`/payroll/periods/${encodeURIComponent(activeId)}/export-bank`)}
+                  onClick={()=>setOpenExportMenu(false)}
+                >
+                  <Banknote size={15}/>
+                  <span><strong>Xuất CSV ngân hàng</strong><small>Danh sách chuyển khoản cho nhân sự có thực lãnh &gt; 0</small></span>
+                </a>
+              </div>}
+            </div>}
+
             {canManage&&<button type="button" className="btn ghost small" disabled={busy||isLocked} onClick={syncEmployees}><UsersRound size={15}/> Đồng bộ nhân sự</button>}
             {canManage&&<button type="button" className="btn ghost small" disabled={busy||isLocked} onClick={syncAttendance}><CalendarDays size={15}/> Đồng bộ công &amp; OT</button>}
             {canManage&&items.length>0&&<button type="button" className="btn ghost small" disabled={busy||isLocked} onClick={recalculate}><RefreshCw size={15}/> Tính lại theo quy định</button>}
@@ -456,7 +1026,7 @@ export default function Payroll(){
         </div>
 
         {!items.length?<div style={{padding:'36px 20px',textAlign:'center',display:'flex',flexDirection:'column',alignItems:'center',gap:12}}>
-          <div style={{width:52,height:52,borderRadius:14,background:'#eff6ff',color:'#2563eb',display:'grid',placeItems:'center'}}><Calculator size={24}/></div>
+          <div style={{width:52,height:52,borderRadius:14,background:'var(--primary-soft)',color:'var(--primary)',display:'grid',placeItems:'center'}}><Calculator size={24}/></div>
           <div>
             <h4 style={{margin:'0 0 6px',fontSize:16}}>Kỳ {formatPeriodName(period)} chưa có dữ liệu bảng lương</h4>
             <p style={{margin:0,color:'var(--muted)',fontSize:13.5,maxWidth:500}}>
@@ -470,45 +1040,377 @@ export default function Payroll(){
             <button type="button" className="btn ghost" disabled={busy} onClick={syncAttendance}><CalendarDays size={16}/> Đồng bộ công &amp; OT ngay</button>
           </div>}
         </div>:<>
-          <div className="payroll-filterbar">
-            <label className="search-box"><Search/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Tìm nhân viên theo tên, mã NV, chức vụ..."/></label>
-            <div className="payroll-mode-tabs" role="tablist" aria-label="Chế độ khấu trừ">
-              <button type="button" role="tab" aria-selected={modeFilter==='all'} className={`payroll-mode-tab ${modeFilter==='all'?'active':''}`} onClick={()=>setModeFilter('all')}>Tất cả ({items.length})</button>
-              <button type="button" role="tab" aria-selected={modeFilter==='auto'} className={`payroll-mode-tab ${modeFilter==='auto'?'active':''}`} onClick={()=>setModeFilter('auto')}>Tự động</button>
-              <button type="button" role="tab" aria-selected={modeFilter==='manual'} className={`payroll-mode-tab ${modeFilter==='manual'?'active':''}`} onClick={()=>setModeFilter('manual')}>Chỉnh tay</button>
-            </div>
-            <span className="payroll-filter-count">Hiển thị {filteredItems.length}/{items.length} nhân sự</span>
+          {/* Clickable Alert Summary Bar */}
+          <div className="payroll-alert-bar" role="region" aria-label="Cảnh báo nhanh bảng lương">
+            <button
+              type="button"
+              className={`payroll-alert-pill ${alertCounts.missingWorkCount>0?'tone-warning':'tone-ok'} ${alertFilter==='missing_work'?'active':''}`}
+              aria-pressed={alertFilter==='missing_work'}
+              onClick={()=>toggleAlertFilter('missing_work')}
+            >
+              <CalendarDays size={14}/>
+              <span>Chưa có công</span>
+              <em>{alertCounts.missingWorkCount}</em>
+            </button>
+            <button
+              type="button"
+              className={`payroll-alert-pill ${alertCounts.missingSalaryCount>0?'tone-danger':'tone-ok'} ${alertFilter==='missing_salary'?'active':''}`}
+              aria-pressed={alertFilter==='missing_salary'}
+              onClick={()=>toggleAlertFilter('missing_salary')}
+            >
+              <AlertTriangle size={14}/>
+              <span>Chưa có lương cơ bản</span>
+              <em>{alertCounts.missingSalaryCount}</em>
+            </button>
+            <button
+              type="button"
+              className={`payroll-alert-pill ${alertCounts.manualCount>0?'tone-info':'tone-ok'} ${alertFilter==='manual'?'active':''}`}
+              aria-pressed={alertFilter==='manual'}
+              onClick={()=>toggleAlertFilter('manual')}
+            >
+              <Calculator size={14}/>
+              <span>Chỉnh tay khấu trừ</span>
+              <em>{alertCounts.manualCount}</em>
+            </button>
+            <button
+              type="button"
+              className={`payroll-alert-pill ${alertCounts.warningCount>0?'tone-warning':'tone-ok'} ${alertFilter==='warning'?'active':''}`}
+              aria-pressed={alertFilter==='warning'}
+              onClick={()=>toggleAlertFilter('warning')}
+            >
+              <TriangleAlert size={14}/>
+              <span>Cảnh báo sàn BH / âm lương</span>
+              <em>{alertCounts.warningCount}</em>
+            </button>
+            <button
+              type="button"
+              className={`payroll-alert-pill ${alertCounts.disputeCount>0?'tone-danger':'tone-ok'} ${alertFilter==='disputed'?'active':''}`}
+              aria-pressed={alertFilter==='disputed'}
+              onClick={()=>toggleAlertFilter('disputed')}
+            >
+              <MessageSquareWarning size={14}/>
+              <span>Khiếu nại phiếu lương</span>
+              <em>{alertCounts.disputeCount}</em>
+            </button>
+            {alertFilter&&<button type="button" className="payroll-alert-clear" onClick={()=>{setAlertFilter('');setPage(1);}}><X size={13}/> Bỏ lọc cảnh báo</button>}
           </div>
 
-          <div className="table-wrap payroll-table-wrap"><table className="payroll-detail-table">
-            <thead>
-              <tr>
-                <th>Nhân viên</th>
-                <th className="num">Lương áp dụng</th>
-                <th>Ngày công</th>
-                <th className="num">{isDraft?'Thu nhập (Gross · Tạm tính)':'Thu nhập (Gross)'}</th>
-                <th className="num">Khấu trừ</th>
-                <th className="num">{isDraft?'Thực lãnh (Tạm tính)':'Thực lãnh'}</th>
-                <th className="num actions-col">Thao tác</th>
-              </tr>
-            </thead>
-            <tbody>{filteredItems.map(item=><PayrollRow
-              key={item.manage_id||item.id}
+          {/* Filter, Grouping, Saved Views & Column Picker Toolbar */}
+          <div className="payroll-toolbar">
+            <div className="payroll-toolbar-row">
+              <label className="search-box payroll-search">
+                <Search size={16}/>
+                <input
+                  value={query}
+                  onChange={e=>{setQuery(e.target.value);setPage(1);}}
+                  placeholder="Tìm tên, mã NV, phòng ban, chức vụ..."
+                  aria-label="Tìm nhân viên trong bảng lương"
+                />
+                {query&&<button type="button" className="payroll-input-clear" aria-label="Xóa tìm kiếm" onClick={()=>{setQuery('');setPage(1);}}><X size={14}/></button>}
+              </label>
+
+              <select
+                className="payroll-select"
+                value={deptFilter}
+                aria-label="Lọc theo phòng ban"
+                onChange={e=>{setDeptFilter(e.target.value);setPage(1);}}
+              >
+                <option value="">Tất cả phòng ban ({departmentOptions.length})</option>
+                {departmentOptions.map(d=><option key={d} value={d}>{d}</option>)}
+              </select>
+
+              <select
+                className="payroll-select"
+                value={empStatusFilter}
+                aria-label="Lọc trạng thái hợp đồng"
+                onChange={e=>{setEmpStatusFilter(e.target.value);setPage(1);}}
+              >
+                <option value="all">Tất cả hình thức</option>
+                <option value="active">Chính thức</option>
+                <option value="probation">Thử việc</option>
+              </select>
+
+              <div className="payroll-mode-tabs" role="tablist" aria-label="Chế độ khấu trừ">
+                <button type="button" role="tab" aria-selected={modeFilter==='all'} className={`payroll-mode-tab ${modeFilter==='all'?'active':''}`} onClick={()=>{setModeFilter('all');setPage(1);}}>Tất cả ({items.length})</button>
+                <button type="button" role="tab" aria-selected={modeFilter==='auto'} className={`payroll-mode-tab ${modeFilter==='auto'?'active':''}`} onClick={()=>{setModeFilter('auto');setPage(1);}}>Tự động</button>
+                <button type="button" role="tab" aria-selected={modeFilter==='manual'} className={`payroll-mode-tab ${modeFilter==='manual'?'active':''}`} onClick={()=>{setModeFilter('manual');setPage(1);}}>Chỉnh tay</button>
+              </div>
+            </div>
+
+            <div className="payroll-toolbar-row payroll-toolbar-secondary">
+              <button
+                type="button"
+                className={`btn ghost small payroll-toggle-btn ${groupByDept?'active':''}`}
+                aria-pressed={groupByDept}
+                onClick={()=>setGroupByDept(v=>!v)}
+              >
+                <Layers size={14}/> Nhóm theo phòng ban
+              </button>
+
+              {/* Saved Filter Views */}
+              <div className="payroll-saved-views">
+                <select
+                  className="payroll-select compact"
+                  value={activeViewId}
+                  aria-label="Chế độ xem đã lưu"
+                  onChange={e=>applySavedView(e.target.value)}
+                >
+                  <option value="">Chế độ xem mặc định</option>
+                  {savedViews.map(v=><option key={v.id} value={v.id}>{v.name}</option>)}
+                </select>
+                <button type="button" className="btn ghost small" onClick={()=>{setNewViewName('');setOpenSaveViewModal(true);}}>
+                  <Bookmark size={14}/> Lưu chế độ xem
+                </button>
+                {activeViewId&&<button type="button" className="icon-button small" title="Xóa chế độ xem đang chọn" aria-label="Xóa chế độ xem" onClick={deleteActiveView}><Trash2 size={14}/></button>}
+              </div>
+
+              {/* Column Picker */}
+              <div className="payroll-menu-wrap" ref={colMenuRef}>
+                <button
+                  type="button"
+                  className={`btn ghost small ${openColMenu?'active':''}`}
+                  aria-expanded={openColMenu}
+                  aria-haspopup="true"
+                  onClick={()=>setOpenColMenu(v=>!v)}
+                >
+                  <Columns3 size={14}/> Cột hiển thị ({visibleOptionalCount}/{OPTIONAL_COL_OPTIONS.length})
+                </button>
+                {openColMenu&&<div className="payroll-popover payroll-col-menu" role="group" aria-label="Chọn cột hiển thị">
+                  <div className="payroll-popover-head">
+                    <strong>Cột tùy chọn</strong>
+                    <button type="button" className="link-btn" style={{fontSize:11.5}} onClick={()=>setShowCols({...DEFAULT_OPTIONAL_COLS})}>Mặc định</button>
+                  </div>
+                  {OPTIONAL_COL_OPTIONS.map(opt=><label key={opt.key} className="payroll-col-option">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(showCols[opt.key])}
+                      onChange={e=>setShowCols(prev=>({...prev,[opt.key]:e.target.checked}))}
+                    />
+                    <span>{opt.label}</span>
+                  </label>)}
+                </div>}
+              </div>
+
+              {hasActiveFilters&&<button type="button" className="btn ghost small" onClick={resetAllFilters}><X size={14}/> Xóa bộ lọc</button>}
+
+              <span className="payroll-filter-count">
+                {sortedItems.length===items.length?`${items.length} nhân sự`:`Khớp ${sortedItems.length}/${items.length} nhân sự`}
+              </span>
+            </div>
+          </div>
+
+          {/* Sticky Bulk Action Bar */}
+          {selectedIds.size>0&&<div className="payroll-bulk-bar" role="region" aria-label="Thao tác hàng loạt bảng lương">
+            <div className="payroll-bulk-info">
+              <CheckCircle2 size={16}/>
+              <strong>Đã chọn {selectedIds.size} nhân sự</strong>
+            </div>
+            <div className="payroll-bulk-actions">
+              <button
+                type="button"
+                className="btn ghost small"
+                onClick={()=>{
+                  const chosen=items.filter(x=>selectedIds.has(itemKey(x)));
+                  exportPayrollCsv(chosen,`TH79_BangLuong_Chon_${chosen.length}NV_${periodExportCode}.csv`);
+                  notify(`Đã xuất Excel ${chosen.length} nhân sự đã chọn.`);
+                }}
+              >
+                <FileSpreadsheet size={14}/> Xuất Excel mục chọn
+              </button>
+              {canManage&&!isLocked&&<button type="button" className="btn primary small" disabled={busy} onClick={bulkRecalculateSelected}>
+                <RefreshCw size={14}/> Tính lại mục chọn
+              </button>}
+              <button type="button" className="btn ghost small" onClick={()=>setSelectedIds(new Set())}>
+                <X size={14}/> Bỏ chọn
+              </button>
+            </div>
+          </div>}
+
+          {/* Mobile Card View (<= 768px) */}
+          <div className="payroll-mobile-cards">
+            {pageItems.map(item=><PayrollMobileCard
+              key={`mob-${itemKey(item)}`}
               item={item}
-              canEdit={canManage}
-              isLocked={isLocked}
-              busy={busy}
-              canViewSensitive={canViewSensitive}
-              localPatch={patch=>localPatch(item,patch)}
-              save={patch=>saveItem(item,patch)}
-              onUndo={()=>undoItem(item)}
-              openPayslip={()=>openPayslip(item)}
-              openEditor={()=>!isLocked&&setEditItem(item)}
-            />)}</tbody>
-          </table>{!filteredItems.length&&<Empty title="Không tìm thấy nhân viên phù hợp" detail="Thử xóa từ khóa tìm kiếm hoặc đổi bộ lọc."/>}</div>
+              isDraft={isDraft}
+              selected={selectedIds.has(itemKey(item))}
+              onToggleSelect={()=>toggleSelectOne(itemKey(item))}
+              onOpenDetail={()=>setDrawerItemId(itemKey(item))}
+              onOpenPayslip={()=>openPayslip(item)}
+            />)}
+            {!pageItems.length&&<Empty title="Không tìm thấy nhân viên phù hợp" detail="Thử xóa từ khóa tìm kiếm hoặc đổi bộ lọc."/>}
+          </div>
+
+          {/* Desktop Table View (> 768px) */}
+          <div className="table-wrap payroll-table-wrap">
+            <table className="payroll-detail-table">
+              <thead>
+                <tr>
+                  <th className="payroll-check-col sticky-check">
+                    <input
+                      type="checkbox"
+                      aria-label="Chọn tất cả nhân sự trên trang này"
+                      checked={allPageSelected}
+                      ref={el=>{if(el)el.indeterminate=!allPageSelected&&somePageSelected;}}
+                      onChange={toggleSelectPage}
+                    />
+                  </th>
+                  <th className="payroll-person-head sticky-emp" aria-sort={sortState.key==='full_name'?(sortState.dir==='asc'?'ascending':'descending'):'none'}>
+                    <SortHeaderButton label="Nhân viên" field="full_name" sortState={sortState} onSort={toggleSort}/>
+                  </th>
+                  <th className="num">Lương áp dụng</th>
+                  <th aria-sort={sortState.key==='actual_work_days'?(sortState.dir==='asc'?'ascending':'descending'):'none'}>
+                    <SortHeaderButton label="Ngày công" field="actual_work_days" sortState={sortState} onSort={toggleSort}/>
+                  </th>
+                  {showCols.allowances&&<th className="num">Phụ cấp</th>}
+                  {showCols.overtime&&<th className="num">Tăng ca (OT)</th>}
+                  <th className="num" aria-sort={sortState.key==='gross_salary'?(sortState.dir==='asc'?'ascending':'descending'):'none'}>
+                    <SortHeaderButton label={isDraft?'Gross (Tạm tính)':'Thu nhập (Gross)'} field="gross_salary" sortState={sortState} onSort={toggleSort} align="right"/>
+                  </th>
+                  {showCols.advance_penalty&&<th className="num">Tạm ứng / Phạt</th>}
+                  <th className="num" aria-sort={sortState.key==='total_deduction'?(sortState.dir==='asc'?'ascending':'descending'):'none'}>
+                    <SortHeaderButton label="Khấu trừ" field="total_deduction" sortState={sortState} onSort={toggleSort} align="right"/>
+                  </th>
+                  <th className="num" aria-sort={sortState.key==='net_salary'?(sortState.dir==='asc'?'ascending':'descending'):'none'}>
+                    <SortHeaderButton label={isDraft?'Thực lãnh (Tạm tính)':'Thực lãnh'} field="net_salary" sortState={sortState} onSort={toggleSort} align="right"/>
+                  </th>
+                  {showCols.employer_si&&<th className="num">BH DN đóng</th>}
+                  {showCols.feedback&&<th>Phản hồi NV</th>}
+                  <th className="num actions-col sticky-right">Thao tác</th>
+                </tr>
+              </thead>
+              <tbody>
+                {groupByDept&&groupedPageSections
+                  ?groupedPageSections.map(group=>{
+                    const collapsed=collapsedDepts.has(group.dept);
+                    const stats=deptSubtotals.get(group.dept)||{count:group.rows.length,gross:0,net:0};
+                    return <Fragment key={`grp-${group.dept}`}>
+                      <tr className="payroll-dept-row">
+                        <td colSpan={totalTableCols}>
+                          <button
+                            type="button"
+                            className="payroll-dept-toggle"
+                            aria-expanded={!collapsed}
+                            onClick={()=>toggleDeptCollapse(group.dept)}
+                          >
+                            {collapsed?<ChevronRight size={15}/>:<ChevronDown size={15}/>}
+                            <Building2 size={14}/>
+                            <strong>{group.dept}</strong>
+                            <span className="payroll-dept-pill">{stats.count} NV</span>
+                            <span className="payroll-dept-subtotals">
+                              Gross: <b>{money(stats.gross)}</b> · Thực lãnh: <b className="net">{money(stats.net)}</b>
+                            </span>
+                          </button>
+                        </td>
+                      </tr>
+                      {!collapsed&&group.rows.map(item=><PayrollRow
+                        key={itemKey(item)}
+                        item={item}
+                        selected={selectedIds.has(itemKey(item))}
+                        onToggleSelect={()=>toggleSelectOne(itemKey(item))}
+                        showCols={showCols}
+                        canEdit={canManage}
+                        isLocked={isLocked}
+                        busy={busy}
+                        canViewSensitive={canViewSensitive}
+                        localPatch={patch=>localPatch(item,patch)}
+                        save={patch=>saveItem(item,patch)}
+                        onUndo={()=>undoItem(item)}
+                        openPayslip={()=>openPayslip(item)}
+                        openDrawer={()=>setDrawerItemId(itemKey(item))}
+                      />)}
+                    </Fragment>;
+                  })
+                  :pageItems.map(item=><PayrollRow
+                    key={itemKey(item)}
+                    item={item}
+                    selected={selectedIds.has(itemKey(item))}
+                    onToggleSelect={()=>toggleSelectOne(itemKey(item))}
+                    showCols={showCols}
+                    canEdit={canManage}
+                    isLocked={isLocked}
+                    busy={busy}
+                    canViewSensitive={canViewSensitive}
+                    localPatch={patch=>localPatch(item,patch)}
+                    save={patch=>saveItem(item,patch)}
+                    onUndo={()=>undoItem(item)}
+                    openPayslip={()=>openPayslip(item)}
+                    openDrawer={()=>setDrawerItemId(itemKey(item))}
+                  />)}
+              </tbody>
+            </table>
+            {!pageItems.length&&<Empty title="Không tìm thấy nhân viên phù hợp" detail="Thử xóa từ khóa tìm kiếm hoặc đổi bộ lọc."/>}
+          </div>
+
+          {/* Pagination Footer */}
+          {sortedItems.length>0&&<div className="payroll-pagination">
+            <div className="payroll-page-meta">
+              <span>
+                Hiển thị <strong>{pageStart+1}–{Math.min(pageStart+pageItems.length,sortedItems.length)}</strong> / <strong>{sortedItems.length}</strong> nhân sự
+              </span>
+              <label className="payroll-pagesize">
+                <span>Mỗi trang</span>
+                <select value={pageSize} onChange={e=>{setPageSize(Number(e.target.value)||25);setPage(1);}}>
+                  <option value={25}>25</option>
+                  <option value={50}>50</option>
+                  <option value={100}>100</option>
+                </select>
+              </label>
+            </div>
+            <div className="payroll-page-controls">
+              <button type="button" className="btn ghost small" disabled={safePage<=1} onClick={()=>setPage(p=>Math.max(1,p-1))} aria-label="Trang trước">
+                <ChevronLeft size={15}/> Trước
+              </button>
+              <span className="payroll-page-indicator">Trang {safePage} / {totalPages}</span>
+              <button type="button" className="btn ghost small" disabled={safePage>=totalPages} onClick={()=>setPage(p=>Math.min(totalPages,p+1))} aria-label="Trang sau">
+                Sau <ChevronRight size={15}/>
+              </button>
+            </div>
+          </div>}
         </>}
       </section>
     </>}
+
+    {/* Slide-Over Detail Drawer (460px right panel) */}
+    {activeDrawerItem&&<PayrollDetailDrawer
+      item={activeDrawerItem}
+      isDraft={isDraft}
+      isLocked={isLocked}
+      canManage={canManage}
+      busy={busy}
+      onClose={()=>setDrawerItemId(null)}
+      onSave={async patch=>{
+        const ok=await saveItem(activeDrawerItem,patch);
+        if(ok)notify('Đã cập nhật chi tiết lương.');
+        return ok;
+      }}
+      onUndo={()=>undoItem(activeDrawerItem)}
+      onRestoreAuto={()=>saveItem(activeDrawerItem,{force_auto:true,manual_deductions:false})}
+      onOpenPayslip={()=>openPayslip(activeDrawerItem)}
+      onResolveDispute={note=>resolveDispute(activeDrawerItem,note)}
+    />}
+
+    <Modal open={openSaveViewModal} onClose={()=>setOpenSaveViewModal(false)} title="Lưu chế độ xem bảng lương">
+      <form className="form-stack modal-form" onSubmit={saveCurrentView}>
+        <label>
+          Tên chế độ xem
+          <input
+            autoFocus
+            required
+            maxLength={60}
+            value={newViewName}
+            onChange={e=>setNewViewName(e.target.value)}
+            placeholder="VD: Phòng Kỹ thuật · Thử việc · Đang khiếu nại..."
+          />
+        </label>
+        <p style={{margin:0,fontSize:12.5,color:'var(--muted)'}}>
+          Lưu lại từ khóa tìm kiếm, bộ lọc phòng ban/trạng thái/cảnh báo, nhóm phòng ban, thứ tự sắp xếp, cột tùy chọn và số dòng/trang vào trình duyệt này.
+        </p>
+        <div className="modal-actions">
+          <button type="button" className="btn ghost" onClick={()=>setOpenSaveViewModal(false)}>Hủy</button>
+          <button type="submit" className="btn primary" disabled={!newViewName.trim()}><Bookmark size={15}/> Lưu chế độ xem</button>
+        </div>
+      </form>
+    </Modal>
 
     <Modal open={openPeriod} onClose={()=>setOpenPeriod(false)} title="Tạo kỳ lương">
       <PeriodForm initialSettings={normalizeSettings(activeSettings)} done={async id=>{setOpenPeriod(false);if(!id)return;await loadSummary(false);setActiveId(String(id));notify('Đã tạo kỳ lương và tự nạp nhân sự.')}} onCancel={()=>setOpenPeriod(false)}/>
@@ -523,15 +1425,6 @@ export default function Payroll(){
         done={async()=>{setOpenSettings(false);notify('Đã lưu phiên bản cấu hình.');await loadSettings();if(activeId)await reloadDetail()}}
         onCancel={()=>setOpenSettings(false)}
       />
-    </Modal>
-
-    <Modal open={Boolean(editItem)} onClose={()=>setEditItem(null)} title={`Chi tiết lương — ${editItem?.employee?.full_name||''}`} wide>
-      {editItem&&<PayrollItemForm
-        item={editItem}
-        isLocked={isLocked}
-        onCancel={()=>setEditItem(null)}
-        done={async patch=>{const ok=await saveItem(editItem,patch);if(ok){setEditItem(null);notify('Đã cập nhật chi tiết lương.')}}}
-      />}
     </Modal>
 
     <Modal open={openUnlock} onClose={()=>setOpenUnlock(false)} title={`Mở khóa kỳ lương — ${formatPeriodName(period)}`}>
@@ -584,7 +1477,26 @@ export default function Payroll(){
   </>;
 }
 
-function PayrollRow({item,canEdit,isLocked,busy,canViewSensitive,localPatch,save,onUndo,openPayslip,openEditor}){
+function SortHeaderButton({label,field,sortState,onSort,align='left'}){
+  const active=sortState.key===field;
+  const Icon=active?(sortState.dir==='asc'?ArrowUp:ArrowDown):ArrowUpDown;
+  return <button
+    type="button"
+    className={`payroll-sort-btn ${active?'active':''} ${align==='right'?'align-right':''}`}
+    onClick={()=>onSort(field)}
+  >
+    <span>{label}</span>
+    <Icon size={13} aria-hidden="true"/>
+  </button>;
+}
+
+function FeedbackBadge({status,note}){
+  const meta=FEEDBACK_META[status];
+  if(!meta)return <span className="payroll-fb-muted">Chờ XN</span>;
+  return <span className={`badge ${meta.tone}`} title={note||meta.label}>{meta.label}</span>;
+}
+
+function PayrollRow({item,selected,onToggleSelect,showCols,canEdit,isLocked,busy,canViewSensitive,localPatch,save,onUndo,openPayslip,openDrawer}){
   const e=item.employee||{};
   const age=canViewSensitive?employeeAge(e.date_of_birth):null;
   const manualFields=manualDeductionFields(item);
@@ -597,14 +1509,30 @@ function PayrollRow({item,canEdit,isLocked,busy,canViewSensitive,localPatch,save
   const displayNet=Math.max(0,Number(item.net_salary??rawNet)||0);
   const isClamped=rawNet<0;
   const positionText=e.position_name||item.position_name||'';
-  const branchText=e.branch_name||item.branch_name||'';
-  return <tr className={isManual?'manual-deduction-row':''}>
-    <td className="payroll-person">
+  const deptText=e.department_name||item.department_name||'';
+  const advPenalty=(Number(item.advance_deduction)||0)+(Number(item.late_penalty)||0);
+  const hasWarn=Boolean(item.below_si_floor)||(Number(item.negative_net_deficit)||0)>0||isClamped;
+  const isProbation=getEmploymentStatus(item)==='probation';
+
+  return <tr className={`${isManual?'manual-deduction-row':''} ${selected?'payroll-row-selected':''}`}>
+    <td className="payroll-check-col sticky-check">
+      <input
+        type="checkbox"
+        checked={selected}
+        onChange={onToggleSelect}
+        aria-label={`Chọn ${e.full_name||`NV #${item.employee_id}`}`}
+      />
+    </td>
+    <td className="payroll-person sticky-emp">
       <div className="payroll-person-top">
-        <strong>{e.full_name||`NV #${item.employee_id}`}</strong>
+        <button type="button" className="payroll-emp-trigger" onClick={openDrawer}>
+          <strong>{e.full_name||`NV #${item.employee_id}`}</strong>
+        </button>
+        {isProbation&&<span className="payroll-mini-tag probation">Thử việc</span>}
         {isManual&&<span className="payroll-mode-badge manual">Chỉnh tay</span>}
+        {hasWarn&&<span className="payroll-mini-tag warn" title={item.below_si_floor?'Mức đóng BHXH dưới sàn tối thiểu vùng':'Khấu trừ vượt Gross'}>!</span>}
       </div>
-      <small>{e.employee_code||''}{positionText?` · ${positionText}`:''}{branchText?` · ${branchText}`:''}{age!==null?` · ${age}t`:''}</small>
+      <small>{e.employee_code||''}{deptText?` · ${deptText}`:''}{positionText?` · ${positionText}`:''}{age!==null?` · ${age}t`:''}</small>
     </td>
     <td className="money-cell applied"><strong>{money(item.applied_salary)}</strong></td>
     <td className="payroll-days-cell">
@@ -625,21 +1553,208 @@ function PayrollRow({item,canEdit,isLocked,busy,canViewSensitive,localPatch,save
           </div>
         :<span>{item.actual_work_days??0} / {item.standard_work_days||26}</span>}
     </td>
+    {showCols.allowances&&<td className="money-cell">{money(getEffectiveAllowance(item))}</td>}
+    {showCols.overtime&&<td className="money-cell">
+      <span>{money(item.overtime_pay||0)}</span>
+      {Number(item.overtime_hours||0)>0&&<small className="block">{item.overtime_hours}h OT</small>}
+    </td>}
     <td className="money-cell gross"><strong>{money(item.gross_salary)}</strong></td>
+    {showCols.advance_penalty&&<td className="money-cell">
+      <span>{money(advPenalty)}</span>
+      {advPenalty>0&&<small className="block">TƯ {money(item.advance_deduction||0)} · Phạt {money(item.late_penalty||0)}</small>}
+    </td>}
     <td className="money-cell"><strong>{money(item.total_deduction)}</strong></td>
     <td className="money-cell net">
       <strong>{money(displayNet)}</strong>
       {isClamped&&<small title="Khấu trừ vượt Gross, thực lãnh được giữ ở mức 0 ₫">Âm {money(Math.abs(rawNet))} → giữ 0 ₫</small>}
     </td>
-    <td>
+    {showCols.employer_si&&<td className="money-cell">{money(getEmployerInsuranceTotal(item))}</td>}
+    {showCols.feedback&&<td><FeedbackBadge status={item.payslip_feedback_status} note={item.payslip_feedback_note}/></td>}
+    <td className="sticky-right">
       <div className="row-actions">
-        {canEdit&&<button type="button" className="icon-button small" disabled={isLocked||busy} title={isLocked?'Kỳ lương đang khóa':'Chỉnh chi tiết lương, khấu trừ, tạm ứng, phạt, OT, thưởng'} aria-label="Chỉnh chi tiết lương" onClick={openEditor}><Calculator/></button>}
+        <button type="button" className="icon-button small" title="Mở ngăn chi tiết lương" aria-label="Chi tiết lương" onClick={openDrawer}><Calculator/></button>
         <button type="button" className="icon-button small" title="Xem phiếu lương & tải PDF" aria-label="Xem phiếu lương & tải PDF" onClick={openPayslip}><Eye/></button>
         {canUndo&&<button type="button" className="icon-button small" disabled={busy} title="Hoàn tác thay đổi gần nhất" aria-label="Hoàn tác" onClick={onUndo}><RotateCcw/></button>}
         {canMutate&&isManual&&<button type="button" className="icon-button small" disabled={busy} title="Khôi phục tính tự động" aria-label="Khôi phục tự động" onClick={()=>save({force_auto:true,manual_deductions:false})}><RefreshCw/></button>}
       </div>
     </td>
   </tr>;
+}
+
+function PayrollMobileCard({item,isDraft,selected,onToggleSelect,onOpenDetail,onOpenPayslip}){
+  const e=item.employee||{};
+  const rawNet=(Number(item.gross_salary)||0)-(Number(item.total_deduction)||0);
+  const displayNet=Math.max(0,Number(item.net_salary??rawNet)||0);
+  const isManual=Boolean(item.manual_deductions)||manualDeductionFields(item).length>0;
+  const dept=getDepartmentName(item);
+  return <article className={`payroll-mobile-card ${selected?'selected':''}`}>
+    <div className="pmc-head">
+      <label className="pmc-check">
+        <input type="checkbox" checked={selected} onChange={onToggleSelect} aria-label={`Chọn ${e.full_name||''}`}/>
+      </label>
+      <span className="mini-avatar">{initials(e.full_name||`NV${item.employee_id}`)}</span>
+      <div className="pmc-emp">
+        <strong>{e.full_name||`NV #${item.employee_id}`}</strong>
+        <small>{e.employee_code||`#${item.employee_id}`} · {dept}</small>
+      </div>
+      <div className="pmc-badges">
+        {isManual&&<span className="payroll-mode-badge manual">Chỉnh tay</span>}
+        {item.payslip_feedback_status&&<FeedbackBadge status={item.payslip_feedback_status} note={item.payslip_feedback_note}/>}
+      </div>
+    </div>
+    <div className="pmc-metrics">
+      <div><small>Ngày công</small><strong>{item.actual_work_days??0} / {item.standard_work_days||26}</strong></div>
+      <div><small>{isDraft?'Gross (Tạm tính)':'Gross'}</small><strong>{money(item.gross_salary)}</strong></div>
+      <div><small>Khấu trừ</small><strong className="warn">{money(item.total_deduction)}</strong></div>
+      <div><small>{isDraft?'Thực lãnh (Tạm tính)':'Thực lãnh'}</small><strong className="net">{money(displayNet)}</strong></div>
+    </div>
+    <div className="pmc-actions">
+      <button type="button" className="btn ghost" onClick={onOpenDetail}><Calculator size={16}/> Chi tiết</button>
+      <button type="button" className="btn primary" onClick={onOpenPayslip}><Eye size={16}/> Phiếu lương</button>
+    </div>
+  </article>;
+}
+
+function PayrollDetailDrawer({item,isDraft,isLocked,canManage,busy,onClose,onSave,onUndo,onRestoreAuto,onOpenPayslip,onResolveDispute}){
+  const e=item.employee||{};
+  const [resolutionNote,setResolutionNote]=useState('');
+  const [resolving,setResolving]=useState(false);
+  const manualFields=manualDeductionFields(item);
+  const isManual=Boolean(item.manual_deductions)||manualFields.length>0;
+  const canUndo=canManage&&!isLocked&&Boolean(item.has_previous_snapshot||item.previous_snapshot);
+  const isProbation=getEmploymentStatus(item)==='probation';
+  const fbStatus=item.payslip_feedback_status||'';
+  const pitModeLabel=item.pit_mode==='flat_10_probation'
+    ?'TNCN 10% (Thử việc / HĐ < 3T)'
+    :'TNCN Lũy tiến 5 bậc';
+
+  const handleResolve=async()=>{
+    setResolving(true);
+    try{
+      await onResolveDispute(resolutionNote.trim());
+      setResolutionNote('');
+    }finally{
+      setResolving(false);
+    }
+  };
+
+  return <div className="payroll-drawer-backdrop" onMouseDown={ev=>ev.target===ev.currentTarget&&onClose()} role="dialog" aria-modal="true" aria-label={`Chi tiết lương ${e.full_name||''}`}>
+    <aside className="payroll-drawer">
+      <div className="payroll-drawer-head">
+        <div className="payroll-drawer-title">
+          <span className="mini-avatar">{initials(e.full_name||`NV${item.employee_id}`)}</span>
+          <div>
+            <h3>{e.full_name||`NV #${item.employee_id}`}</h3>
+            <small>{e.employee_code||''} · {getDepartmentName(item)}{e.position_name||item.position_name?` · ${e.position_name||item.position_name}`:''}</small>
+          </div>
+        </div>
+        <button type="button" className="icon-button" aria-label="Đóng chi tiết" onClick={onClose}><X size={18}/></button>
+      </div>
+
+      <div className="payroll-drawer-body">
+        {/* Statutory flags */}
+        <div className="payroll-drawer-flags" aria-label="Cờ pháp lý & bảo hiểm">
+          <span className={`payroll-flag-chip ${isProbation?'warning':'neutral'}`}>
+            {isProbation?'Thử việc':'Chính thức'}
+          </span>
+          <span className="payroll-flag-chip info">{pitModeLabel}</span>
+          {item.below_si_floor&&<span className="payroll-flag-chip danger">Dưới sàn BHXH</span>}
+          {item.si_exempt_reason&&<span className="payroll-flag-chip warning">Miễn BH: {SI_EXEMPT_LABELS[item.si_exempt_reason]||item.si_exempt_reason}</span>}
+          {Number(item.exempt_ot_pay||0)>0&&<span className="payroll-flag-chip success">OT miễn thuế: {money(item.exempt_ot_pay)}</span>}
+          {Number(item.negative_net_deficit||0)>0&&<span className="payroll-flag-chip danger">Thiếu khấu trừ: {money(item.negative_net_deficit)}</span>}
+          {isManual&&<span className="payroll-flag-chip warning">Đang chỉnh tay BH/TNCN</span>}
+        </div>
+
+        {/* Employee Payslip Feedback block */}
+        {(fbStatus||isLocked)&&<div className={`payroll-drawer-feedback tone-${fbStatus||'neutral'}`}>
+          <div className="pdf-top">
+            <span className="pdf-label">
+              {fbStatus==='disputed'?<MessageSquareWarning size={15}/>:<FileCheck2 size={15}/>}
+              <strong>Phản hồi phiếu lương</strong>
+            </span>
+            <FeedbackBadge status={fbStatus} note={item.payslip_feedback_note}/>
+          </div>
+          {fbStatus==='confirmed'&&<p>Nhân viên đã xác nhận số liệu chính xác{item.payslip_feedback_at?` lúc ${fmtDateTime(item.payslip_feedback_at)}`:''}.</p>}
+          {fbStatus==='disputed'&&<>
+            <p className="pdf-quote">“{item.payslip_feedback_note||'Nhân viên gửi thắc mắc về phiếu lương.'}”</p>
+            {item.payslip_feedback_at&&<small>Gửi lúc {fmtDateTime(item.payslip_feedback_at)}</small>}
+            {canManage&&<div className="pdf-resolve-box">
+              <input
+                type="text"
+                maxLength={300}
+                value={resolutionNote}
+                onChange={ev=>setResolutionNote(ev.target.value)}
+                placeholder="Ghi chú hướng xử lý (tùy chọn)..."
+              />
+              <button type="button" className="btn primary small" disabled={resolving||busy} onClick={handleResolve}>
+                <Check size={14}/> {resolving?'Đang xử lý...':'Đánh dấu đã xử lý'}
+              </button>
+            </div>}
+          </>}
+          {fbStatus==='resolved'&&<p>
+            Đã xử lý{item.payslip_feedback_resolved_by?` bởi ${item.payslip_feedback_resolved_by}`:''}
+            {item.payslip_feedback_resolution?`: ${item.payslip_feedback_resolution}`:'.'}
+          </p>}
+          {!fbStatus&&isLocked&&<p>Nhân viên chưa bấm xác nhận phiếu lương trên cổng cá nhân.</p>}
+        </div>}
+
+        {/* Quick actions strip */}
+        <div className="payroll-drawer-quick">
+          <button type="button" className="btn ghost small" onClick={onOpenPayslip}><Eye size={14}/> Xem phiếu lương PDF</button>
+          {canUndo&&<button type="button" className="btn ghost small" disabled={busy} onClick={onUndo}><RotateCcw size={14}/> Hoàn tác</button>}
+          {canManage&&!isLocked&&isManual&&<button type="button" className="btn ghost small" disabled={busy} onClick={onRestoreAuto}><RefreshCw size={14}/> Khôi phục tự động</button>}
+        </div>
+
+        {/* Inline PayrollItemForm */}
+        <PayrollItemForm
+          key={`${itemKey(item)}-${item.updated_at||item.net_salary||0}`}
+          item={item}
+          isDraft={isDraft}
+          isLocked={!canManage||isLocked}
+          compact
+          onCancel={onClose}
+          done={async patch=>{await onSave(patch);}}
+        />
+      </div>
+    </aside>
+  </div>;
+}
+
+function PayrollSkeleton(){
+  return <div className="payroll-skeleton" role="status" aria-busy="true" aria-label="Đang tải chi tiết kỳ lương">
+    <div className="payroll-summary-grid">
+      {[0,1,2,3].map(i=><div className="card payroll-stat skeleton-box" key={i}>
+        <span className="skeleton-bar skeleton-icon"/>
+        <div style={{flex:1,display:'flex',flexDirection:'column',gap:8}}>
+          <span className="skeleton-bar" style={{width:'48%',height:11}}/>
+          <span className="skeleton-bar" style={{width:'78%',height:22}}/>
+          <span className="skeleton-bar" style={{width:'58%',height:10}}/>
+        </div>
+      </div>)}
+    </div>
+    <section className="card" style={{padding:18,display:'flex',flexDirection:'column',gap:14}}>
+      <div style={{display:'flex',justifyContent:'space-between',gap:12,flexWrap:'wrap'}}>
+        <span className="skeleton-bar" style={{width:240,height:24}}/>
+        <div style={{display:'flex',gap:8}}>
+          <span className="skeleton-bar" style={{width:110,height:34,borderRadius:9}}/>
+          <span className="skeleton-bar" style={{width:120,height:34,borderRadius:9}}/>
+        </div>
+      </div>
+      <div style={{display:'flex',gap:8,flexWrap:'wrap'}}>
+        {[0,1,2,3,4].map(i=><span key={i} className="skeleton-bar" style={{width:140,height:32,borderRadius:999}}/>)}
+      </div>
+      <div className="skeleton-rows">
+        {[0,1,2,3,4,5].map(i=><div className="skeleton-row" key={i}>
+          <span className="skeleton-bar skeleton-avatar"/>
+          <div className="skeleton-row-main">
+            <span className="skeleton-bar skeleton-line-lg"/>
+            <span className="skeleton-bar skeleton-line-sm"/>
+          </div>
+          <span className="skeleton-bar skeleton-badge"/>
+        </div>)}
+      </div>
+    </section>
+  </div>;
 }
 
 function manualDeductionFields(item){
@@ -687,7 +1802,7 @@ function formatMoneyDigits(value){
   return digits.replace(/\B(?=(\d{3})+(?!\d))/g,'.');
 }
 
-function PayrollItemForm({item,isLocked,done,onCancel}){
+function PayrollItemForm({item,isDraft,isLocked,compact=false,done,onCancel}){
   const [f,setF]=useState({
     actual_work_days:item.actual_work_days??0,
     allowance_total:item.allowance_total??0,
@@ -775,20 +1890,20 @@ function PayrollItemForm({item,isLocked,done,onCancel}){
     try{await done(payload)}finally{setBusy(false)}
   };
 
-  return <form className="form-stack payroll-item-editor" onSubmit={submit}>
+  return <form className={`form-stack payroll-item-editor ${compact?'is-drawer-form':''}`} onSubmit={submit}>
     {error&&<div className="form-error" role="alert">{error}</div>}
     <div className="pe-header-card">
-      <div className="pe-emp">
+      {!compact&&<div className="pe-emp">
         <span className="pe-avatar"><Calculator size={18}/></span>
         <div>
           <strong>{item.employee?.full_name||`NV #${item.employee_id}`}</strong>
           <small>{item.employee?.employee_code||''} · Mức áp dụng: {money(item.applied_salary)} / {standardDays} công</small>
         </div>
-      </div>
+      </div>}
       <div className="pe-live-kpis">
-        <div><small>Gross tạm tính</small><strong>{money(previewGross)}</strong></div>
+        <div><small>{isDraft?'Gross tạm tính':'Gross'}</small><strong>{money(previewGross)}</strong></div>
         <div><small>Tổng khấu trừ</small><strong className="ded">{money(previewDeduction)}</strong></div>
-        <div className="net-pill"><small>Thực lãnh tạm tính</small><strong>{money(previewNet)}</strong></div>
+        <div className="net-pill"><small>{isDraft?'Thực lãnh tạm tính':'Thực lãnh'}</small><strong>{money(previewNet)}</strong></div>
       </div>
     </div>
 
@@ -796,7 +1911,7 @@ function PayrollItemForm({item,isLocked,done,onCancel}){
       <section className="pe-section">
         <div className="pe-section-head">
           <h4>Công &amp; Thu nhập</h4>
-          <small>Lương theo công tạm tính: {money(salaryByDays)}</small>
+          <small>Lương theo công: {money(salaryByDays)} · Mức: {money(item.applied_salary)}</small>
         </div>
         <div className="pe-fields-grid">
           <label>Ngày công thực tế<input type="number" min="0" step="0.25" disabled={isLocked} value={f.actual_work_days} onChange={e=>set('actual_work_days',e.target.value)}/></label>
@@ -812,7 +1927,7 @@ function PayrollItemForm({item,isLocked,done,onCancel}){
       <section className="pe-section">
         <div className="pe-section-head">
           <h4>Khấu trừ, Tạm ứng &amp; Phạt</h4>
-          <small>Chỉ khóa thủ công BH/TNCN khi bạn trực tiếp thay đổi giá trị</small>
+          <small>Chỉ khóa thủ công BH/TNCN khi bạn thay đổi giá trị · BH DN: {money(getEmployerInsuranceTotal(item))}</small>
         </div>
         <div className="pe-fields-grid">
           <label>BHXH<FormattedMoneyInput disabled={isLocked} value={f.social_insurance_employee} onChange={v=>setDeduction('social_insurance_employee',v)} onNegative={()=>setError('Không cho phép số âm.')}/></label>
@@ -827,9 +1942,9 @@ function PayrollItemForm({item,isLocked,done,onCancel}){
     </div>
 
     <label className="pe-note-field"><span>Ghi chú kỳ lương</span><textarea rows="2" disabled={isLocked} value={f.note} onChange={e=>set('note',e.target.value)} placeholder="Ghi chú kỳ lương, truy thu, tạm ứng, nghỉ không lương..."/></label>
-    <div className="modal-actions">
-      <button type="button" className="btn ghost" onClick={onCancel} disabled={busy}>Hủy</button>
-      <button className="btn primary" disabled={busy||isLocked}><Save/> {busy?'Đang lưu...':'Lưu & tính lại'}</button>
+    <div className="modal-actions payroll-drawer-actions">
+      <button type="button" className="btn ghost" onClick={onCancel} disabled={busy}>Đóng</button>
+      {!isLocked&&<button className="btn primary" disabled={busy}><Save size={15}/> {busy?'Đang lưu...':'Lưu & tính lại'}</button>}
     </div>
   </form>;
 }
@@ -966,7 +2081,20 @@ function summarizeAuditDiff(oldVal,newVal){
   return generic.length?generic.join(' · '):'Đã ghi nhận';
 }
 
-function PayrollStat({label,value,icon:Icon,tone='default'}){return <div className={`card payroll-stat payroll-stat-${tone}`}><span><Icon/></span><div><small>{label}</small><strong>{value}</strong></div></div>}
+function PayrollStat({label,value,icon:Icon,tone='default',statusTag=null,tip='',delta=null}){
+  return <div className={`card payroll-stat payroll-stat-${tone}`}>
+    <span><Icon/></span>
+    <div className="payroll-stat-body">
+      <div className="payroll-stat-top">
+        <small>{label}</small>
+        {tip&&<span className="kpi-tip" title={tip} aria-label={tip} tabIndex={0}>ⓘ</span>}
+        {statusTag&&<span className={`kpi-status-tag tone-${statusTag.tone}`}>{statusTag.label}</span>}
+      </div>
+      <strong>{value}</strong>
+      {delta&&<span className={`kpi-delta dir-${delta.dir}`}>{delta.text}</span>}
+    </div>
+  </div>;
+}
 
 function computeCalendarStandardWorkDays(month,year){
   const m=Number(month),y=Number(year);
