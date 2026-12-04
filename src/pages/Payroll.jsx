@@ -3,7 +3,7 @@ import {Link} from 'react-router-dom';
 import {
   AlertTriangle,ArrowDown,ArrowUp,ArrowUpDown,Banknote,Bookmark,Building2,Calculator,
   CalendarDays,Check,CheckCircle2,ChevronDown,ChevronLeft,ChevronRight,Columns3,Download,
-  Eye,FileCheck2,FileSpreadsheet,History,Info,Layers,Lock,MessageSquareWarning,Paperclip,Plus,
+  Eye,FileCheck2,FileSpreadsheet,History,Info,Layers,Lock,MessageSquareWarning,MoreHorizontal,Paperclip,Plus,
   RefreshCw,RotateCcw,Save,Search,Settings2,ShieldCheck,Trash2,TriangleAlert,Unlock,
   UsersRound,WalletCards,X
 } from 'lucide-react';
@@ -68,7 +68,7 @@ const DEFAULT_OPTIONAL_COLS={
   overtime:false,
   advance:false,
   employer_si:false,
-  feedback:true
+  feedback:false
 };
 
 const OPTIONAL_COL_OPTIONS=[
@@ -182,6 +182,14 @@ function resolveEmployeeCode(item){
 function resolveEmployeeProfilePath(item){
   const rid=item?.employee_route_id||employeeRouteId(item?.employee)||item?.employee_id;
   return rid?`/employees/${encodeURIComponent(rid)}`:'/employees';
+}
+
+function getMissingFieldsForItem(item){
+  const reasons=[];
+  if(!resolveEmployeeName(item))reasons.push('Chưa có tên');
+  if((Number(item?.applied_salary)||0)<=0)reasons.push('Chưa có lương cơ bản');
+  if((Number(item?.actual_work_days)||0)<=0)reasons.push('Chưa có công');
+  return reasons;
 }
 
 function getEmploymentStatus(item){
@@ -335,29 +343,37 @@ export default function Payroll(){
   const [activeViewId,setActiveViewId]=useState('');
   const [openSaveViewModal,setOpenSaveViewModal]=useState(false);
   const [newViewName,setNewViewName]=useState('');
-  const [openColMenu,setOpenColMenu]=useState(false);
-  const [openExportMenu,setOpenExportMenu]=useState(false);
+  const [openSyncMenu,setOpenSyncMenu]=useState(false);
+  const [openMoreMenu,setOpenMoreMenu]=useState(false);
+  const [openCustomMenu,setOpenCustomMenu]=useState(false);
+  const [openLegalPopover,setOpenLegalPopover]=useState(false);
+  const [listScope,setListScope]=useState('ready');
+  const [showIncompleteBox,setShowIncompleteBox]=useState(false);
 
-  const colMenuRef=useRef(null);
-  const exportMenuRef=useRef(null);
+  const syncMenuRef=useRef(null);
+  const moreMenuRef=useRef(null);
+  const customMenuRef=useRef(null);
+  const legalPopoverRef=useRef(null);
 
   const notify=(message,tone='success')=>setToast({message,tone,key:Date.now()});
   useEffect(()=>{if(!toast)return;const t=setTimeout(()=>setToast(null),3800);return()=>clearTimeout(t)},[toast]);
 
   // Close popovers on outside click / Esc
   useEffect(()=>{
-    if(!openColMenu&&!openExportMenu)return;
+    if(!openSyncMenu&&!openMoreMenu&&!openCustomMenu&&!openLegalPopover)return;
     const onDocDown=e=>{
-      if(openColMenu&&colMenuRef.current&&!colMenuRef.current.contains(e.target))setOpenColMenu(false);
-      if(openExportMenu&&exportMenuRef.current&&!exportMenuRef.current.contains(e.target))setOpenExportMenu(false);
+      if(openSyncMenu&&syncMenuRef.current&&!syncMenuRef.current.contains(e.target))setOpenSyncMenu(false);
+      if(openMoreMenu&&moreMenuRef.current&&!moreMenuRef.current.contains(e.target))setOpenMoreMenu(false);
+      if(openCustomMenu&&customMenuRef.current&&!customMenuRef.current.contains(e.target))setOpenCustomMenu(false);
+      if(openLegalPopover&&legalPopoverRef.current&&!legalPopoverRef.current.contains(e.target))setOpenLegalPopover(false);
     };
     const onKey=e=>{
-      if(e.key==='Escape'){setOpenColMenu(false);setOpenExportMenu(false);}
+      if(e.key==='Escape'){setOpenSyncMenu(false);setOpenMoreMenu(false);setOpenCustomMenu(false);setOpenLegalPopover(false);}
     };
     document.addEventListener('mousedown',onDocDown);
     document.addEventListener('keydown',onKey);
     return()=>{document.removeEventListener('mousedown',onDocDown);document.removeEventListener('keydown',onKey);};
-  },[openColMenu,openExportMenu]);
+  },[openSyncMenu,openMoreMenu,openCustomMenu,openLegalPopover]);
 
   // Close slide-over drawer on Esc
   useEffect(()=>{
@@ -441,7 +457,7 @@ export default function Payroll(){
     return earlier[0]||null;
   },[period,periods]);
 
-  // Alert summary counts
+  // Alert summary & ready/incomplete split
   const alertCounts=useMemo(()=>{
     let missingNameCount=0;
     let missingWorkCount=0;
@@ -449,7 +465,10 @@ export default function Payroll(){
     let manualCount=0;
     let warningCount=0;
     let disputeCount=0;
+    let incompleteCount=0;
     for(const x of items){
+      const missing=getMissingFieldsForItem(x);
+      if(missing.length>0)incompleteCount++;
       if(!resolveEmployeeName(x))missingNameCount++;
       if((Number(x.actual_work_days)||0)<=0)missingWorkCount++;
       if((Number(x.applied_salary)||0)<=0)missingSalaryCount++;
@@ -458,8 +477,21 @@ export default function Payroll(){
       if(Boolean(x.below_si_floor)||deficit)warningCount++;
       if(x.payslip_feedback_status==='disputed')disputeCount++;
     }
-    return {missingNameCount,missingWorkCount,missingSalaryCount,manualCount,warningCount,disputeCount};
+    return {missingNameCount,missingWorkCount,missingSalaryCount,manualCount,warningCount,disputeCount,incompleteCount,readyCount:items.length-incompleteCount};
   },[items]);
+
+  const incompleteItems=useMemo(()=>items.filter(x=>getMissingFieldsForItem(x).length>0),[items]);
+
+  const effectiveReadyOnly=Boolean(
+    listScope==='ready'
+    &&!query.trim()
+    &&!deptFilter
+    &&empStatusFilter==='all'
+    &&modeFilter==='all'
+    &&!alertFilter
+    &&alertCounts.readyCount>0
+    &&alertCounts.incompleteCount>0
+  );
 
   // Unique departments for filter dropdown
   const departmentOptions=useMemo(()=>{
@@ -472,6 +504,7 @@ export default function Payroll(){
   const filteredItems=useMemo(()=>{
     const q=foldVietnamese(query);
     return items.filter(item=>{
+      if(effectiveReadyOnly&&getMissingFieldsForItem(item).length>0)return false;
       const e=item.employee||{};
       const empName=resolveEmployeeName(item);
       const empCode=resolveEmployeeCode(item);
@@ -484,6 +517,7 @@ export default function Payroll(){
         if(empStatusFilter==='probation'&&st!=='probation')return false;
         if(empStatusFilter==='active'&&st==='probation')return false;
       }
+      if(alertFilter==='incomplete'&&getMissingFieldsForItem(item).length===0)return false;
       if(alertFilter==='missing_name'&&empName)return false;
       if(alertFilter==='missing_work'&&(Number(item.actual_work_days)||0)>0)return false;
       if(alertFilter==='missing_salary'&&(Number(item.applied_salary)||0)>0)return false;
@@ -497,7 +531,7 @@ export default function Payroll(){
       const hay=foldVietnamese(`${empName} ${empCode} ${e.position_name||item.position_name||''} ${e.department_name||item.department_name||''} ${e.branch_name||item.branch_name||''}`);
       return hay.includes(q);
     });
-  },[items,query,deptFilter,empStatusFilter,modeFilter,alertFilter]);
+  },[items,query,deptFilter,empStatusFilter,modeFilter,alertFilter,effectiveReadyOnly]);
 
   // Sorted items
   const sortedItems=useMemo(()=>{
@@ -898,8 +932,32 @@ export default function Payroll(){
 
   return <>
     {toast&&<Toast key={toast.key} message={toast.message} tone={toast.tone} onClose={()=>setToast(null)}/>}
-    <PageHeader title="Bảng lương & phiếu lương" subtitle="Tự động lấy nhân sự và cấu hình lương, kế toán nhập ngày công rồi hệ thống tính gross, khấu trừ và thực lãnh." actions={<>
-      {(has('payroll.view')||canManage)&&<button type="button" className="btn ghost" onClick={()=>{loadSettings();setOpenSettings(true)}}><Settings2/> Mặc định pháp lý 2026</button>}
+    <PageHeader title="Bảng lương & phiếu lương" subtitle="Quy trình 4 bước: đồng bộ công, rà soát thiếu dữ liệu, chốt công & tính lương, duyệt phát hành." actions={<>
+      <div className="payroll-menu-wrap" ref={legalPopoverRef}>
+        <button
+          type="button"
+          className="btn ghost small"
+          aria-expanded={openLegalPopover}
+          onClick={()=>setOpenLegalPopover(v=>!v)}
+          title="Xem thông số pháp lý đang áp dụng"
+        >
+          <span>{periodVersionLabel}</span>
+          <Info size={14}/>
+        </button>
+        {openLegalPopover&&<div className="payroll-popover" style={{minWidth:295,padding:12}} role="dialog" aria-label="Thông số pháp lý 2026">
+          <div className="payroll-popover-head">
+            <strong>{periodVersionLabel} · Hiệu lực {settingsSnapshot.effective_from||'2026-01-01'}</strong>
+          </div>
+          <div style={{fontSize:12.5,display:'grid',gap:4,color:'var(--muted)',marginBottom:8}}>
+            <div>Vùng {settingsSnapshot.region||1} · Sàn BHXH: <strong style={{color:'var(--text)'}}>{money(settingsSnapshot.si_floor)}</strong></div>
+            <div>GTGC: <strong style={{color:'var(--text)'}}>{money(settingsSnapshot.personal_deduction)}</strong> / bản thân · <strong style={{color:'var(--text)'}}>{money(settingsSnapshot.dependent_deduction)}</strong> / NPT</div>
+            <div>Biểu thuế: <strong style={{color:'var(--text)'}}>Lũy tiến 5 bậc 2026</strong></div>
+          </div>
+          {(has('payroll.view')||canManage)&&<button type="button" className="btn ghost small" style={{width:'100%'}} onClick={()=>{setOpenLegalPopover(false);loadSettings();setOpenSettings(true);}}>
+            <Settings2 size={14}/> Mở cấu hình pháp lý
+          </button>}
+        </div>}
+      </div>
       {canManage&&<button type="button" className="btn primary" onClick={()=>setOpenPeriod(true)}><Plus/> Tạo kỳ lương</button>}
     </>}/>
 
@@ -1002,54 +1060,102 @@ export default function Payroll(){
               <h3 style={{margin:0}}>{formatPeriodName(period)}</h3>
               <PeriodStatusBadge status={periodStatus}/>
             </div>
-            <p>Công chuẩn {period.standard_work_days||26} ngày · ô ngày công tự lưu khi rời ô · mọi chỉnh sửa đều ghi nhật ký.</p>
+            <p>Công chuẩn {period.standard_work_days||26} ngày · mọi điều chỉnh thủ công đều ghi lý do kế toán &amp; nhật ký.</p>
           </div>
           <div className="payroll-tools">
-            <span className="internal-data" title="Phiên bản cấu hình pháp lý áp dụng cho kỳ lương">{periodVersionLabel}</span>
-            <button type="button" className="btn ghost small" onClick={openAuditModal}><History size={15}/> Nhật ký thay đổi</button>
-
-            {items.length>0&&<div className="payroll-menu-wrap" ref={exportMenuRef}>
+            {canManage&&<div className="payroll-menu-wrap" ref={syncMenuRef}>
               <button
                 type="button"
                 className="btn ghost small"
-                aria-expanded={openExportMenu}
+                disabled={busy||isLocked}
+                aria-expanded={openSyncMenu}
                 aria-haspopup="menu"
-                onClick={()=>setOpenExportMenu(v=>!v)}
+                onClick={()=>setOpenSyncMenu(v=>!v)}
               >
-                <Download size={15}/> Xuất dữ liệu <ChevronDown size={14}/>
+                <RefreshCw size={15}/> Cập nhật dữ liệu <ChevronDown size={14}/>
               </button>
-              {openExportMenu&&<div className="payroll-popover payroll-export-menu" role="menu">
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={()=>{
-                    setOpenExportMenu(false);
-                    exportPayrollCsv(sortedItems,`TH79_BangLuong_${periodExportCode}.csv`);
-                    notify(`Đã xuất bảng lương (${sortedItems.length} nhân sự).`);
-                  }}
-                >
-                  <FileSpreadsheet size={15}/>
-                  <span><strong>Xuất Excel bảng lương</strong><small>Tệp CSV UTF-8 mở trực tiếp bằng Excel ({sortedItems.length} NV)</small></span>
+              {openSyncMenu&&<div className="payroll-popover payroll-export-menu" role="menu">
+                <button type="button" role="menuitem" onClick={()=>{setOpenSyncMenu(false);syncEmployees();}}>
+                  <UsersRound size={15}/>
+                  <span><strong>Đồng bộ nhân sự</strong><small>Cập nhật hồ sơ &amp; lương cơ bản mới nhất vào kỳ</small></span>
                 </button>
-                <a
-                  role="menuitem"
-                  href={apiUrl(`/payroll/periods/${encodeURIComponent(activeId)}/export-bank`)}
-                  onClick={()=>setOpenExportMenu(false)}
-                >
-                  <Banknote size={15}/>
-                  <span><strong>Xuất CSV ngân hàng</strong><small>Danh sách chuyển khoản cho nhân sự có thực lãnh &gt; 0</small></span>
-                </a>
+                <button type="button" role="menuitem" onClick={()=>{setOpenSyncMenu(false);syncAttendance();}}>
+                  <CalendarDays size={15}/>
+                  <span><strong>Đồng bộ công &amp; OT</strong><small>Lấy ngày công thực tế &amp; tăng ca từ Chấm công</small></span>
+                </button>
+                {items.length>0&&<button type="button" role="menuitem" onClick={()=>{setOpenSyncMenu(false);recalculate();}}>
+                  <Calculator size={15}/>
+                  <span><strong>Tính lại theo quy định</strong><small>Áp dụng lại công thức BHXH/TNCN cho cả kỳ</small></span>
+                </button>}
               </div>}
             </div>}
 
-            {canManage&&<button type="button" className="btn ghost small" disabled={busy||isLocked} onClick={syncEmployees}><UsersRound size={15}/> Đồng bộ nhân sự</button>}
-            {canManage&&<button type="button" className="btn ghost small" disabled={busy||isLocked} onClick={syncAttendance}><CalendarDays size={15}/> Đồng bộ công &amp; OT</button>}
-            {canManage&&items.length>0&&<button type="button" className="btn ghost small" disabled={busy||isLocked} onClick={recalculate}><RefreshCw size={15}/> Tính lại theo quy định</button>}
             {canManage&&periodStatus==='draft'&&<button type="button" className="btn primary small" disabled={busy} onClick={lockAttendance}><Lock size={15}/> Chốt công</button>}
             {canManage&&periodStatus==='attendance_locked'&&<button type="button" className="btn primary small" disabled={busy} onClick={()=>transitionStatus('calculated')}><CheckCircle2 size={15}/> Xác nhận đã tính</button>}
             {canManage&&periodStatus==='calculated'&&<button type="button" className="btn primary small" disabled={busy} onClick={()=>transitionStatus('approved')}><ShieldCheck size={15}/> Duyệt bảng lương</button>}
             {canManage&&periodStatus==='approved'&&<button type="button" className="btn primary small" disabled={busy} onClick={()=>transitionStatus('paid')}><WalletCards size={15}/> Đánh dấu đã chi</button>}
-            {canManage&&canUnlock&&<button type="button" className="btn ghost small" disabled={busy} onClick={()=>setOpenUnlock(true)}><Unlock size={15}/> Mở khóa</button>}
+
+            <div className="payroll-menu-wrap" ref={moreMenuRef}>
+              <button
+                type="button"
+                className="btn ghost small"
+                aria-expanded={openMoreMenu}
+                aria-haspopup="menu"
+                onClick={()=>setOpenMoreMenu(v=>!v)}
+              >
+                <span>Thêm</span> <ChevronDown size={14}/>
+              </button>
+              {openMoreMenu&&<div className="payroll-popover payroll-export-menu" role="menu">
+                {items.length>0&&<button
+                  type="button"
+                  role="menuitem"
+                  onClick={()=>{
+                    setOpenMoreMenu(false);
+                    exportPayrollCsv(sortedItems,`TH79_BangLuong_${periodExportCode}.csv`);
+                    notify(`Đã xuất Excel bảng lương (${sortedItems.length} nhân sự).`);
+                  }}
+                >
+                  <FileSpreadsheet size={15}/>
+                  <span><strong>Xuất Excel bảng lương</strong><small>CSV UTF-8 kèm lý do điều chỉnh ({sortedItems.length} NV)</small></span>
+                </button>}
+                {items.length>0&&<a
+                  role="menuitem"
+                  href={apiUrl(`/payroll/periods/${encodeURIComponent(activeId)}/export-bank`)}
+                  onClick={()=>setOpenMoreMenu(false)}
+                >
+                  <Banknote size={15}/>
+                  <span><strong>Xuất CSV ngân hàng</strong><small>Danh sách chuyển khoản có thực lãnh &gt; 0</small></span>
+                </a>}
+                <button type="button" role="menuitem" onClick={()=>{setOpenMoreMenu(false);openAuditModal();}}>
+                  <History size={15}/>
+                  <span><strong>Nhật ký thay đổi</strong><small>Theo dõi người sửa, thời điểm &amp; lý do</small></span>
+                </button>
+                {canManage&&canUnlock&&<button type="button" role="menuitem" onClick={()=>{setOpenMoreMenu(false);setOpenUnlock(true);}}>
+                  <Unlock size={15}/>
+                  <span><strong>Mở khóa kỳ lương</strong><small>Cho phép chỉnh sửa lại công hoặc bảng lương</small></span>
+                </button>}
+              </div>}
+            </div>
+          </div>
+        </div>
+
+        {/* 4-step workflow bar */}
+        <div className="payroll-stepper" aria-label="Quy trình 4 bước kỳ lương">
+          <div className={`payroll-step ${items.length>0?'is-done':'is-active'}`}>
+            <span className="payroll-step-num">1</span>
+            <div><strong>Đồng bộ công &amp; NS</strong><small>{items.length>0?`${items.length} nhân sự đã nạp`:'Chưa nạp nhân sự'}</small></div>
+          </div>
+          <div className={`payroll-step ${alertCounts.incompleteCount===0&&items.length>0?'is-done':alertCounts.incompleteCount>0?'is-warn':''}`}>
+            <span className="payroll-step-num">2</span>
+            <div><strong>Rà soát thiếu dữ liệu</strong><small>{alertCounts.incompleteCount>0?`${alertCounts.incompleteCount} hồ sơ cần bổ sung`:'Đã đủ dữ liệu'}</small></div>
+          </div>
+          <div className={`payroll-step ${['approved','paid','closed'].includes(periodStatus)?'is-done':periodStatus!=='draft'?'is-active':''}`}>
+            <span className="payroll-step-num">3</span>
+            <div><strong>Chốt công &amp; Tính lương</strong><small>{periodStatus==='draft'?'Đang tạm tính':'Đã chốt / tính'}</small></div>
+          </div>
+          <div className={`payroll-step ${['paid','closed'].includes(periodStatus)?'is-done':periodStatus==='approved'?'is-active':''}`}>
+            <span className="payroll-step-num">4</span>
+            <div><strong>Duyệt &amp; Chi trả</strong><small>{(PERIOD_STATUS_META[periodStatus]||{}).label||'Chờ duyệt'}</small></div>
           </div>
         </div>
 
@@ -1068,72 +1174,7 @@ export default function Payroll(){
             <button type="button" className="btn ghost" disabled={busy} onClick={syncAttendance}><CalendarDays size={16}/> Đồng bộ công &amp; OT ngay</button>
           </div>}
         </div>:<>
-          {/* Clickable Alert Summary Bar */}
-          <div className="payroll-alert-bar" role="region" aria-label="Cảnh báo nhanh bảng lương">
-            {alertCounts.missingNameCount>0&&<button
-              type="button"
-              className={`payroll-alert-pill tone-danger ${alertFilter==='missing_name'?'active':''}`}
-              aria-pressed={alertFilter==='missing_name'}
-              onClick={()=>toggleAlertFilter('missing_name')}
-            >
-              <AlertTriangle size={14}/>
-              <span>Chưa có tên (Thiếu hồ sơ)</span>
-              <em>{alertCounts.missingNameCount}</em>
-            </button>}
-            <button
-              type="button"
-              className={`payroll-alert-pill ${alertCounts.missingWorkCount>0?'tone-warning':'tone-ok'} ${alertFilter==='missing_work'?'active':''}`}
-              aria-pressed={alertFilter==='missing_work'}
-              onClick={()=>toggleAlertFilter('missing_work')}
-            >
-              <CalendarDays size={14}/>
-              <span>Chưa có công</span>
-              <em>{alertCounts.missingWorkCount}</em>
-            </button>
-            <button
-              type="button"
-              className={`payroll-alert-pill ${alertCounts.missingSalaryCount>0?'tone-danger':'tone-ok'} ${alertFilter==='missing_salary'?'active':''}`}
-              aria-pressed={alertFilter==='missing_salary'}
-              onClick={()=>toggleAlertFilter('missing_salary')}
-            >
-              <AlertTriangle size={14}/>
-              <span>Chưa có lương cơ bản</span>
-              <em>{alertCounts.missingSalaryCount}</em>
-            </button>
-            <button
-              type="button"
-              className={`payroll-alert-pill ${alertCounts.manualCount>0?'tone-info':'tone-ok'} ${alertFilter==='manual'?'active':''}`}
-              aria-pressed={alertFilter==='manual'}
-              onClick={()=>toggleAlertFilter('manual')}
-            >
-              <Calculator size={14}/>
-              <span>Chỉnh tay khấu trừ</span>
-              <em>{alertCounts.manualCount}</em>
-            </button>
-            <button
-              type="button"
-              className={`payroll-alert-pill ${alertCounts.warningCount>0?'tone-warning':'tone-ok'} ${alertFilter==='warning'?'active':''}`}
-              aria-pressed={alertFilter==='warning'}
-              onClick={()=>toggleAlertFilter('warning')}
-            >
-              <TriangleAlert size={14}/>
-              <span>Cảnh báo sàn BH / âm lương</span>
-              <em>{alertCounts.warningCount}</em>
-            </button>
-            <button
-              type="button"
-              className={`payroll-alert-pill ${alertCounts.disputeCount>0?'tone-danger':'tone-ok'} ${alertFilter==='disputed'?'active':''}`}
-              aria-pressed={alertFilter==='disputed'}
-              onClick={()=>toggleAlertFilter('disputed')}
-            >
-              <MessageSquareWarning size={14}/>
-              <span>Khiếu nại phiếu lương</span>
-              <em>{alertCounts.disputeCount}</em>
-            </button>
-            {alertFilter&&<button type="button" className="payroll-alert-clear" onClick={()=>{setAlertFilter('');setPage(1);}}><X size={13}/> Bỏ lọc cảnh báo</button>}
-          </div>
-
-          {/* Filter, Grouping, Saved Views & Column Picker Toolbar */}
+          {/* Compact Search, Scope Chips & Tùy chỉnh Popover */}
           <div className="payroll-toolbar">
             <div className="payroll-toolbar-row">
               <label className="search-box payroll-search">
@@ -1141,101 +1182,150 @@ export default function Payroll(){
                 <input
                   value={query}
                   onChange={e=>{setQuery(e.target.value);setPage(1);}}
-                  placeholder="Tìm tên, mã NV, phòng ban, chức vụ..."
+                  placeholder="Tìm họ tên (có/không dấu), mã NV, phòng ban..."
                   aria-label="Tìm nhân viên trong bảng lương"
                 />
                 {query&&<button type="button" className="payroll-input-clear" aria-label="Xóa tìm kiếm" onClick={()=>{setQuery('');setPage(1);}}><X size={14}/></button>}
               </label>
 
-              <select
-                className="payroll-select"
-                value={deptFilter}
-                aria-label="Lọc theo phòng ban"
-                onChange={e=>{setDeptFilter(e.target.value);setPage(1);}}
-              >
-                <option value="">Tất cả phòng ban ({departmentOptions.length})</option>
-                {departmentOptions.map(d=><option key={d} value={d}>{d}</option>)}
-              </select>
-
-              <select
-                className="payroll-select"
-                value={empStatusFilter}
-                aria-label="Lọc trạng thái hợp đồng"
-                onChange={e=>{setEmpStatusFilter(e.target.value);setPage(1);}}
-              >
-                <option value="all">Tất cả hình thức</option>
-                <option value="active">Chính thức</option>
-                <option value="probation">Thử việc</option>
-              </select>
-
-              <div className="payroll-mode-tabs" role="tablist" aria-label="Chế độ khấu trừ">
-                <button type="button" role="tab" aria-selected={modeFilter==='all'} className={`payroll-mode-tab ${modeFilter==='all'?'active':''}`} onClick={()=>{setModeFilter('all');setPage(1);}}>Tất cả ({items.length})</button>
-                <button type="button" role="tab" aria-selected={modeFilter==='auto'} className={`payroll-mode-tab ${modeFilter==='auto'?'active':''}`} onClick={()=>{setModeFilter('auto');setPage(1);}}>Tự động</button>
-                <button type="button" role="tab" aria-selected={modeFilter==='manual'} className={`payroll-mode-tab ${modeFilter==='manual'?'active':''}`} onClick={()=>{setModeFilter('manual');setPage(1);}}>Chỉnh tay</button>
-              </div>
-            </div>
-
-            <div className="payroll-toolbar-row payroll-toolbar-secondary">
-              <button
-                type="button"
-                className={`btn ghost small payroll-toggle-btn ${groupByDept?'active':''}`}
-                aria-pressed={groupByDept}
-                onClick={()=>setGroupByDept(v=>!v)}
-              >
-                <Layers size={14}/> Nhóm theo phòng ban
-              </button>
-
-              {/* Saved Filter Views */}
-              <div className="payroll-saved-views">
-                <select
-                  className="payroll-select compact"
-                  value={activeViewId}
-                  aria-label="Chế độ xem đã lưu"
-                  onChange={e=>applySavedView(e.target.value)}
+              <div className="payroll-alert-bar" style={{border:0,padding:0,background:'transparent'}} role="group" aria-label="Lọc nhanh">
+                {alertCounts.readyCount>0&&alertCounts.incompleteCount>0&&<button
+                  type="button"
+                  className={`payroll-alert-pill ${effectiveReadyOnly?'active':''}`}
+                  onClick={()=>{setAlertFilter('');setModeFilter('all');setListScope('ready');setPage(1);}}
                 >
-                  <option value="">Chế độ xem mặc định</option>
-                  {savedViews.map(v=><option key={v.id} value={v.id}>{v.name}</option>)}
-                </select>
-                <button type="button" className="btn ghost small" onClick={()=>{setNewViewName('');setOpenSaveViewModal(true);}}>
-                  <Bookmark size={14}/> Lưu chế độ xem
-                </button>
-                {activeViewId&&<button type="button" className="icon-button small" title="Xóa chế độ xem đang chọn" aria-label="Xóa chế độ xem" onClick={deleteActiveView}><Trash2 size={14}/></button>}
-              </div>
-
-              {/* Column Picker */}
-              <div className="payroll-menu-wrap" ref={colMenuRef}>
+                  <span>Đủ dữ liệu</span><em>{alertCounts.readyCount}</em>
+                </button>}
                 <button
                   type="button"
-                  className={`btn ghost small ${openColMenu?'active':''}`}
-                  aria-expanded={openColMenu}
-                  aria-haspopup="true"
-                  onClick={()=>setOpenColMenu(v=>!v)}
+                  className={`payroll-alert-pill ${!effectiveReadyOnly&&!alertFilter&&modeFilter==='all'?'active':''}`}
+                  onClick={()=>{setAlertFilter('');setModeFilter('all');setListScope('all');setPage(1);}}
                 >
-                  <Columns3 size={14}/> Cột hiển thị ({visibleOptionalCount}/{OPTIONAL_COL_OPTIONS.length})
+                  <span>Tất cả</span><em>{items.length}</em>
                 </button>
-                {openColMenu&&<div className="payroll-popover payroll-col-menu" role="group" aria-label="Chọn cột hiển thị">
-                  <div className="payroll-popover-head">
-                    <strong>Cột tùy chọn</strong>
-                    <button type="button" className="link-btn" style={{fontSize:11.5}} onClick={()=>setShowCols({...DEFAULT_OPTIONAL_COLS})}>Mặc định</button>
-                  </div>
-                  {OPTIONAL_COL_OPTIONS.map(opt=><label key={opt.key} className="payroll-col-option">
-                    <input
-                      type="checkbox"
-                      checked={Boolean(showCols[opt.key])}
-                      onChange={e=>setShowCols(prev=>({...prev,[opt.key]:e.target.checked}))}
-                    />
-                    <span>{opt.label}</span>
-                  </label>)}
-                </div>}
+                {alertCounts.incompleteCount>0&&<button
+                  type="button"
+                  className={`payroll-alert-pill tone-warning ${alertFilter==='incomplete'?'active':''}`}
+                  onClick={()=>{setAlertFilter(alertFilter==='incomplete'?'':'incomplete');setPage(1);}}
+                >
+                  <AlertTriangle size={13}/><span>Thiếu dữ liệu</span><em>{alertCounts.incompleteCount}</em>
+                </button>}
+                {alertCounts.missingNameCount>0&&<button
+                  type="button"
+                  className={`payroll-alert-pill tone-danger ${alertFilter==='missing_name'?'active':''}`}
+                  onClick={()=>toggleAlertFilter('missing_name')}
+                >
+                  <span>Chưa có tên</span><em>{alertCounts.missingNameCount}</em>
+                </button>}
+                {alertCounts.manualCount>0&&<button
+                  type="button"
+                  className={`payroll-alert-pill tone-info ${alertFilter==='manual'?'active':''}`}
+                  onClick={()=>toggleAlertFilter('manual')}
+                >
+                  <span>Chỉnh tay</span><em>{alertCounts.manualCount}</em>
+                </button>}
+                {(alertCounts.warningCount>0||alertCounts.disputeCount>0)&&<button
+                  type="button"
+                  className={`payroll-alert-pill tone-danger ${alertFilter==='disputed'||alertFilter==='warning'?'active':''}`}
+                  onClick={()=>toggleAlertFilter(alertCounts.disputeCount>0?'disputed':'warning')}
+                >
+                  <span>{alertCounts.disputeCount>0?'Khiếu nại':'Cảnh báo'}</span>
+                  <em>{alertCounts.disputeCount>0?alertCounts.disputeCount:alertCounts.warningCount}</em>
+                </button>}
               </div>
 
-              {hasActiveFilters&&<button type="button" className="btn ghost small" onClick={resetAllFilters}><X size={14}/> Xóa bộ lọc</button>}
-
-              <span className="payroll-filter-count">
-                {sortedItems.length===items.length?`${items.length} nhân sự`:`Khớp ${sortedItems.length}/${items.length} nhân sự`}
-              </span>
+              <div className="payroll-menu-wrap" ref={customMenuRef} style={{marginLeft:'auto'}}>
+                <button
+                  type="button"
+                  className={`btn ghost small ${openCustomMenu||hasActiveFilters||groupByDept?'active':''}`}
+                  aria-expanded={openCustomMenu}
+                  aria-haspopup="true"
+                  onClick={()=>setOpenCustomMenu(v=>!v)}
+                >
+                  <Columns3 size={14}/> Tùy chỉnh ({visibleOptionalCount}) <ChevronDown size={13}/>
+                </button>
+                {openCustomMenu&&<div className="payroll-popover" style={{minWidth:290,padding:12,display:'grid',gap:10}} role="dialog" aria-label="Tùy chỉnh hiển thị & bộ lọc">
+                  <div className="payroll-popover-head" style={{margin:0}}>
+                    <strong>Lọc &amp; hiển thị</strong>
+                    {(hasActiveFilters||groupByDept)&&<button type="button" className="link-btn" style={{fontSize:11.5}} onClick={()=>{resetAllFilters();setGroupByDept(false);}}>Đặt lại</button>}
+                  </div>
+                  <label style={{display:'grid',gap:4,fontSize:12}}>
+                    <span>Phòng ban</span>
+                    <select className="payroll-select compact" value={deptFilter} onChange={e=>{setDeptFilter(e.target.value);setPage(1);}}>
+                      <option value="">Tất cả phòng ban ({departmentOptions.length})</option>
+                      {departmentOptions.map(d=><option key={d} value={d}>{d}</option>)}
+                    </select>
+                  </label>
+                  <label style={{display:'grid',gap:4,fontSize:12}}>
+                    <span>Loại hợp đồng</span>
+                    <select className="payroll-select compact" value={empStatusFilter} onChange={e=>{setEmpStatusFilter(e.target.value);setPage(1);}}>
+                      <option value="all">Tất cả hình thức</option>
+                      <option value="active">Chính thức</option>
+                      <option value="probation">Thử việc</option>
+                    </select>
+                  </label>
+                  <label className="payroll-col-option" style={{padding:'4px 0'}}>
+                    <input type="checkbox" checked={groupByDept} onChange={e=>setGroupByDept(e.target.checked)}/>
+                    <span>Nhóm bảng theo phòng ban</span>
+                  </label>
+                  <div style={{borderTop:'1px solid var(--border)',paddingTop:8,display:'grid',gap:4}}>
+                    <div style={{display:'flex',justifyContent:'space-between',fontSize:12}}>
+                      <strong>Cột mở rộng</strong>
+                      <button type="button" className="link-btn" style={{fontSize:11.5}} onClick={()=>setShowCols({...DEFAULT_OPTIONAL_COLS})}>Mặc định 7 cột</button>
+                    </div>
+                    {OPTIONAL_COL_OPTIONS.map(opt=><label key={opt.key} className="payroll-col-option" style={{padding:'4px 0'}}>
+                      <input type="checkbox" checked={Boolean(showCols[opt.key])} onChange={e=>setShowCols(prev=>({...prev,[opt.key]:e.target.checked}))}/>
+                      <span>{opt.label}</span>
+                    </label>)}
+                  </div>
+                  <div style={{borderTop:'1px solid var(--border)',paddingTop:8,display:'grid',gap:6}}>
+                    <span style={{fontSize:12,fontWeight:600}}>Chế độ xem đã lưu</span>
+                    <div style={{display:'flex',gap:6}}>
+                      <select className="payroll-select compact" style={{flex:1}} value={activeViewId} onChange={e=>applySavedView(e.target.value)}>
+                        <option value="">Mặc định</option>
+                        {savedViews.map(v=><option key={v.id} value={v.id}>{v.name}</option>)}
+                      </select>
+                      <button type="button" className="btn ghost small" onClick={()=>{setOpenCustomMenu(false);setNewViewName('');setOpenSaveViewModal(true);}}><Bookmark size={13}/> Lưu</button>
+                      {activeViewId&&<button type="button" className="icon-button small" title="Xóa chế độ xem" onClick={deleteActiveView}><Trash2 size={13}/></button>}
+                    </div>
+                  </div>
+                </div>}
+              </div>
             </div>
           </div>
+
+          {/* Collapsible Thiếu dữ liệu group (prevents scrolling past 62 incomplete 0đ rows) */}
+          {effectiveReadyOnly&&incompleteItems.length>0&&<div className="payroll-incomplete-box">
+            <button
+              type="button"
+              className="payroll-incomplete-head"
+              aria-expanded={showIncompleteBox}
+              onClick={()=>setShowIncompleteBox(v=>!v)}
+            >
+              <span style={{display:'inline-flex',alignItems:'center',gap:8,fontSize:13,fontWeight:700}}>
+                <AlertTriangle size={15}/>
+                Thiếu dữ liệu ({incompleteItems.length} nhân sự chưa có tên, lương cơ bản hoặc công)
+              </span>
+              <span style={{fontSize:12,fontWeight:600}}>{showIncompleteBox?'Thu gọn ▲':'Xem danh sách ▼'}</span>
+            </button>
+            {showIncompleteBox&&<div className="payroll-incomplete-list">
+              {incompleteItems.map(item=>{
+                const empName=resolveEmployeeName(item);
+                const empCode=resolveEmployeeCode(item);
+                const missing=getMissingFieldsForItem(item);
+                return <div key={`inc-${itemKey(item)}`} className="payroll-incomplete-row">
+                  <div>
+                    <strong>{empName||`Chưa có tên (#${item.employee_id})`}</strong>
+                    <span style={{color:'var(--muted)',marginLeft:8,fontSize:12}}>{empCode||`#${item.employee_id}`} · {missing.join(' · ')}</span>
+                  </div>
+                  <div style={{display:'flex',gap:8,alignItems:'center'}}>
+                    <button type="button" className="btn ghost small" onClick={()=>setDrawerItemId(itemKey(item))}>Mở chi tiết</button>
+                    <Link className="btn primary small" to={resolveEmployeeProfilePath(item)}>Bổ sung lương cơ bản →</Link>
+                  </div>
+                </div>;
+              })}
+            </div>}
+          </div>}
 
           {/* Sticky Bulk Action Bar */}
           {selectedIds.size>0&&<div className="payroll-bulk-bar" role="region" aria-label="Thao tác hàng loạt bảng lương">
@@ -1352,6 +1442,7 @@ export default function Payroll(){
                         canViewSensitive={canViewSensitive}
                         onRequestWorkDaysChange={(nextDays,revert)=>setWorkDaysReasonModal({item,nextDays,revert})}
                         onUndo={()=>undoItem(item)}
+                        onRestoreAuto={()=>saveItem(item,{force_auto:true,manual_deductions:false})}
                         openPayslip={()=>openPayslip(item)}
                         openDrawer={()=>setDrawerItemId(itemKey(item))}
                       />)}
@@ -1369,6 +1460,7 @@ export default function Payroll(){
                     canViewSensitive={canViewSensitive}
                     onRequestWorkDaysChange={(nextDays,revert)=>setWorkDaysReasonModal({item,nextDays,revert})}
                     onUndo={()=>undoItem(item)}
+                    onRestoreAuto={()=>saveItem(item,{force_auto:true,manual_deductions:false})}
                     openPayslip={()=>openPayslip(item)}
                     openDrawer={()=>setDrawerItemId(itemKey(item))}
                   />)}
@@ -1552,13 +1644,21 @@ function FeedbackBadge({status,note}){
   return <span className={`badge ${meta.tone}`} title={note||meta.label}>{meta.label}</span>;
 }
 
-function PayrollRow({item,selected,onToggleSelect,showCols,canEdit,isLocked,busy,canViewSensitive,onRequestWorkDaysChange,onUndo,openPayslip,openDrawer}){
+function PayrollRow({item,selected,onToggleSelect,showCols,canEdit,isLocked,busy,canViewSensitive,onRequestWorkDaysChange,onUndo,onRestoreAuto,openPayslip,openDrawer}){
   const e=item.employee||{};
   const age=canViewSensitive?employeeAge(e.date_of_birth):null;
   const manualFields=manualDeductionFields(item);
   const isManual=Boolean(item.manual_deductions)||manualFields.length>0;
   const canMutate=canEdit&&!isLocked;
   const canUndo=canMutate&&Boolean(item.has_previous_snapshot||item.previous_snapshot);
+  const [openMenu,setOpenMenu]=useState(false);
+  const menuRef=useRef(null);
+  useEffect(()=>{
+    if(!openMenu)return;
+    const close=ev=>{if(menuRef.current&&!menuRef.current.contains(ev.target))setOpenMenu(false);};
+    document.addEventListener('mousedown',close);
+    return()=>document.removeEventListener('mousedown',close);
+  },[openMenu]);
   const [draftDays,setDraftDays]=useState(String(item.actual_work_days??0));
   useEffect(()=>{setDraftDays(String(item.actual_work_days??0));},[item.actual_work_days]);
 
@@ -1658,15 +1758,38 @@ function PayrollRow({item,selected,onToggleSelect,showCols,canEdit,isLocked,busy
     <td className="money-cell net">
       <strong>{money(displayNet)}</strong>
       {isClamped&&<small title="Khấu trừ vượt Gross, thực lãnh được giữ ở mức 0 ₫">Âm {money(Math.abs(rawNet))} → giữ 0 ₫</small>}
+      {!showCols.feedback&&(isLocked||item.payslip_feedback_status)&&<small style={{display:'block',marginTop:2}}>
+        {item.payslip_feedback_status?(FEEDBACK_META[item.payslip_feedback_status]?.label||item.payslip_feedback_status):'Chờ nhân viên XN'}
+      </small>}
     </td>
     {showCols.employer_si&&<td className="money-cell">{money(getEmployerInsuranceTotal(item))}</td>}
     {showCols.feedback&&<td><FeedbackBadge status={item.payslip_feedback_status} note={item.payslip_feedback_note}/></td>}
     <td className="sticky-right">
-      <div className="row-actions">
-        <button type="button" className="icon-button small" title="Mở ngăn chi tiết lương" aria-label="Chi tiết lương" onClick={openDrawer}><Calculator/></button>
-        <button type="button" className="icon-button small" title="Xem phiếu lương & tải PDF" aria-label="Xem phiếu lương & tải PDF" onClick={openPayslip}><Eye/></button>
-        {canUndo&&<button type="button" className="icon-button small" disabled={busy} title="Hoàn tác thay đổi gần nhất" aria-label="Hoàn tác" onClick={onUndo}><RotateCcw/></button>}
-        {canMutate&&isManual&&<button type="button" className="icon-button small" disabled={busy} title="Khôi phục tính tự động" aria-label="Khôi phục tự động" onClick={()=>save({force_auto:true,manual_deductions:false})}><RefreshCw/></button>}
+      <div className="payroll-row-menu-wrap" ref={menuRef}>
+        <button type="button" className="btn ghost small" onClick={openDrawer}>Chi tiết</button>
+        <button
+          type="button"
+          className="icon-button small"
+          aria-label="Thao tác khác"
+          aria-expanded={openMenu}
+          onClick={()=>setOpenMenu(v=>!v)}
+        >
+          <MoreHorizontal size={15}/>
+        </button>
+        {openMenu&&<div className="payroll-popover payroll-export-menu" style={{minWidth:210}} role="menu">
+          <button type="button" role="menuitem" onClick={()=>{setOpenMenu(false);openPayslip();}}>
+            <Eye size={14}/>
+            <span><strong>Xem phiếu lương PDF</strong></span>
+          </button>
+          {canUndo&&<button type="button" role="menuitem" disabled={busy} onClick={()=>{setOpenMenu(false);onUndo();}}>
+            <RotateCcw size={14}/>
+            <span><strong>Hoàn tác thay đổi</strong></span>
+          </button>}
+          {canMutate&&isManual&&<button type="button" role="menuitem" disabled={busy} onClick={()=>{setOpenMenu(false);onRestoreAuto();}}>
+            <RefreshCw size={14}/>
+            <span><strong>Khôi phục tự động</strong></span>
+          </button>}
+        </div>}
       </div>
     </td>
   </tr>;
