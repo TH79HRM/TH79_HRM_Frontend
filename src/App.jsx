@@ -65,7 +65,7 @@ export default function App() {
           <Route path="employees" element={<RequirePerm perm="employee.view"><Employees /></RequirePerm>} />
           <Route path="employees/new" element={<RequirePerm perm="employee.create"><EmployeeForm /></RequirePerm>} />
           <Route path="employees/import" element={<RequirePerm perm="employee.import"><EmployeeImport /></RequirePerm>} />
-          <Route path="employees/:id" element={<EmployeeDetail />} />
+          <Route path="employees/:id" element={<RequirePerm perm="employee.view"><EmployeeDetail /></RequirePerm>} />
           <Route path="employees/:id/edit" element={<RequirePerm perm="employee.update"><EmployeeForm /></RequirePerm>} />
           <Route path="onboarding" element={<RequirePerm perm="employee.view"><Onboarding /></RequirePerm>} />
           <Route path="contracts" element={<RequirePerm perm="contract.view"><Contracts /></RequirePerm>} />

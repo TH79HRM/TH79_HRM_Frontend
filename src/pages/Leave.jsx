@@ -160,7 +160,7 @@ export default function Leave() {
       <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flex: '1 1 280px', minWidth: 0 }}>
         <Info size={16} style={{ flex: 'none' }} />
         <span>
-          Chính sách phép năm: 12 ngày/năm (1 ngày/tháng, cộng dồn từ thử việc; thử việc nghỉ tính không lương, trừ Thai sản).
+          Chính sách phép: 12 ngày phép năm (+1 ngày/5 năm thâm niên); Nghỉ ốm &amp; Thai sản hưởng chế độ BHXH (không trừ phép năm); phép năm vượt quỹ tự động tách ngày hưởng lương / không lương.
         </span>
       </span>
       <button
@@ -173,7 +173,7 @@ export default function Leave() {
       </button>
       {showPolicyDetail && (
         <div style={{ width: '100%', paddingTop: 6, borderTop: '1px dashed var(--border)', fontSize: 12, color: 'var(--muted)' }}>
-          Nhân sự chính thức dùng phép có lương cho mọi lý do trừ Thai sản (hưởng BHXH). Phép dư cuối năm không tự động quy đổi tiền mặt khi đang làm việc (chỉ thanh toán khi thôi việc hoặc dồn phép theo thỏa thuận).
+          Nghỉ việc riêng theo Điều 115 BLLĐ (kết hôn, con kết hôn, tang chế) luôn hưởng nguyên lương và không trừ phép năm. Nghỉ ốm (SICK) và Thai sản (MATERNITY) hưởng chế độ BHXH, công ty không trả lương trực tiếp. Khi đơn phép năm vượt số phép còn lại, hệ thống tự động tách phần trong quỹ thành ngày có lương (paid_days) và phần vượt thành không lương (unpaid_days).
         </div>
       )}
     </div>
@@ -222,7 +222,11 @@ export default function Leave() {
                 <small className="block">
                   {r.request_kind === 'overtime'
                     ? 'Tăng ca OT'
-                    : (Number(r.is_paid) === 1 ? 'Nghỉ có phép (hưởng lương)' : 'Nghỉ không lương')}
+                    : (Number(r.paid_days) > 0 && Number(r.unpaid_days) > 0)
+                      ? `Tách ${r.paid_days} ngày có lương · ${r.unpaid_days} ngày không lương`
+                      : ['SICK', 'MATERNITY'].includes(r.leave_code)
+                        ? 'Chế độ BHXH (không trả lương công ty)'
+                        : (Number(r.is_paid) === 1 ? 'Nghỉ có phép (hưởng lương)' : 'Nghỉ không lương')}
                 </small>
               </td>
               <td>{fmtDate(r.start_date)}{r.end_date && r.end_date !== r.start_date ? ` → ${fmtDate(r.end_date)}` : ''}</td>
@@ -366,18 +370,20 @@ function calcApproxWorkingDays(start, end) {
     </label>
     {f.request_kind === 'leave' && empBalance && <div className={`leave-form-hint ${empBalance.is_probation || exceedsAnnual ? 'warn' : 'info'}`}>
       {empBalance.is_probation
-        ? <>Nhân viên đang <b>thử việc</b>: chưa dùng được phép năm, đơn nghỉ (trừ Thai sản) sẽ tính <b>không lương</b>. Phép tích lũy ({empBalance.accrued_during_probation} ngày) sẽ mở khi lên chính thức.</>
-        : <>Quỹ phép năm còn <b>{empBalance.remaining_annual}/{empBalance.annual_quota} ngày</b> hưởng 100% lương{empBalance.remaining_annual <= 0 ? ' (đã hết quỹ phép, đơn mới sẽ tính không lương)' : ''}.{exceedsAnnual ? <> Dự kiến <b>{approxReqDays}</b> ngày công vượt quỹ phép còn lại nên đơn sẽ tính <b>không lương</b>.</> : null}</>}
+        ? <>Nhân viên đang <b>thử việc</b>: chưa dùng được phép năm, đơn phép năm sẽ tính <b>không lương</b> (Nghỉ ốm &amp; Thai sản theo chế độ BHXH; việc riêng Điều 115 vẫn hưởng lương). Phép tích lũy ({empBalance.accrued_during_probation} ngày) sẽ mở khi lên chính thức.</>
+        : <>Quỹ phép năm còn <b>{empBalance.remaining_annual}/{empBalance.annual_quota} ngày</b> hưởng 100% lương{empBalance.remaining_annual <= 0 ? ' (đã hết quỹ phép, đơn phép năm mới sẽ tính không lương)' : ''}.{exceedsAnnual ? (Number(empBalance.remaining_annual || 0) > 0 ? <> Dự kiến <b>{approxReqDays}</b> ngày công vượt quỹ phép còn lại: hệ thống sẽ tự tách <b>{empBalance.remaining_annual} ngày có lương</b> và <b>{Math.max(0, Number((approxReqDays - Number(empBalance.remaining_annual || 0)).toFixed(2)))} ngày không lương</b>.</> : <> Dự kiến <b>{approxReqDays}</b> ngày công sẽ tính <b>không lương</b> do đã hết quỹ phép năm.</>) : null}</>}
     </div>}
     {f.request_kind === 'leave' && <label>
       <span>Loại nghỉ phép</span>
       <select value={f.leave_type_id} onChange={e => setF({ ...f, leave_type_id: e.target.value })}>
         {types.map(t => {
-          const note = t.leave_code === 'MATERNITY'
-            ? 'BHXH · Không trừ phép năm'
-            : Number(t.is_paid) === 1
-              ? (empBalance?.is_probation ? 'Thử việc · Không lương' : 'Có lương · Trừ phép năm')
-              : 'Không hưởng lương';
+          const note = ['MATERNITY', 'SICK'].includes(t.leave_code)
+            ? 'Chế độ BHXH · Không trừ phép năm'
+            : ['MARRIAGE', 'CHILD_MARRIAGE', 'BEREAVEMENT'].includes(t.leave_code)
+              ? 'Có lương (Điều 115) · Không trừ phép năm'
+              : t.leave_code === 'ANNUAL'
+                ? (empBalance?.is_probation ? 'Thử việc · Không lương' : 'Có lương · Trừ phép năm')
+                : (Number(t.is_paid) === 1 ? 'Có lương' : 'Không hưởng lương');
           return <option key={t.id} value={t.id}>{t.leave_name} ({note})</option>;
         })}
       </select>

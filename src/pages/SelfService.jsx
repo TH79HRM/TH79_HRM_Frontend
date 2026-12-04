@@ -12,6 +12,7 @@ import TimesheetCalendar from '../components/TimesheetCalendar';
 import PayslipModal from '../components/PayslipModal';
 import { attendanceStatusLabel, methodLabel } from '../lib/biometrics';
 import { isValidDate, isValidEmail, isValidNumber, isValidPhone, isValidTime } from '../lib/validation';
+import { useAuth } from '../hooks/useAuth';
 
 const fields = [
   ['phone', 'Số điện thoại'],
@@ -22,6 +23,8 @@ const fields = [
 ];
 
 export default function SelfService() {
+  const { has } = useAuth();
+  const canLinkUsers = has('user.manage') || has('organization.view');
   const now = new Date();
   const [tab, setTab] = useState('overview');
   const [month, setMonth] = useState(now.getMonth() + 1);
@@ -77,9 +80,15 @@ export default function SelfService() {
     />
     <section className="card" style={{ padding: 24 }}>
       <Empty title="Chưa liên kết hồ sơ nhân viên" detail={d.error} />
-      <div style={{ display: 'flex', justifyContent: 'center', marginTop: 14 }}>
-        <Link className="btn primary" to="/system?tab=users">Liên kết tài khoản nhân viên</Link>
-      </div>
+      {canLinkUsers ? (
+        <div style={{ display: 'flex', justifyContent: 'center', marginTop: 14 }}>
+          <Link className="btn primary" to="/system?tab=users">Liên kết tài khoản nhân viên</Link>
+        </div>
+      ) : (
+        <p style={{ textAlign: 'center', color: 'var(--muted)', fontSize: 13, marginTop: 12, marginBottom: 0 }}>
+          Vui lòng liên hệ bộ phận Nhân sự (HR) để liên kết tài khoản của bạn với hồ sơ nhân viên.
+        </p>
+      )}
     </section>
   </>;
 
@@ -339,7 +348,7 @@ export default function SelfService() {
           </div>)}
           {(d.requests || []).map(r => <div key={`prof-all-${r.id}`}>
             <span className="request-icon"><ShieldCheck size={18} /></span>
-            <span><strong>{fields.find(x => x[0] === r.field_name)?.[1] || r.field_code || r.field_name}</strong><small>{r.old_value || '—'} → {r.new_value}</small></span>
+            <span><strong>{fields.find(x => x[0] === (r.field_code || r.field_name))?.[1] || r.field_code || r.field_name}</strong><small>{r.old_value || '—'} → {r.new_value}</small></span>
             <Badge value={r.status} />
           </div>)}
           {!(att?.adjustments || []).length && !(d.requests || []).length && <Empty title="Chưa có giải trình hay yêu cầu hồ sơ" />}
@@ -393,7 +402,7 @@ export default function SelfService() {
     </Modal>
 
     <Modal open={openLeave} onClose={() => setOpenLeave(false)} title="Xin nghỉ phép / Đăng ký OT">
-      <SelfLeaveForm types={leaveTypes} done={async msg => { setOpenLeave(false); notify(msg); await load(); }} />
+      <SelfLeaveForm types={leaveTypes} leaveBalance={att?.leaveBalance} done={async msg => { setOpenLeave(false); notify(msg); await load(); }} />
     </Modal>
 
     <Modal open={openAdj} onClose={() => { setOpenAdj(false); setAdjPrefill(null); }} title="Gửi giải trình chấm công">
@@ -449,7 +458,7 @@ function RequestForm({ employee, done }) {
   </form>;
 }
 
-function SelfLeaveForm({ types, done }) {
+function SelfLeaveForm({ types, leaveBalance, done }) {
   const today = new Date().toISOString().slice(0, 10);
   const [f, setF] = useState({ request_kind: 'leave', leave_type_id: types[0]?.id || 1, start_date: today, end_date: today, hours: 2, reason: '' });
   const [error,setError]=useState(''),[busy,setBusy]=useState(false);
@@ -457,6 +466,7 @@ function SelfLeaveForm({ types, done }) {
     e.preventDefault();
     setError('');
     if(!isValidDate(f.start_date)||!isValidDate(f.request_kind==='overtime'?f.start_date:f.end_date)){setError('Ngày bắt đầu hoặc ngày kết thúc không hợp lệ.');return}
+    if(f.start_date<today){setError('Không thể gửi đơn cho ngày trong quá khứ.');return}
     if(f.request_kind==='leave'&&f.end_date<f.start_date){setError('Ngày kết thúc phải sau hoặc bằng ngày bắt đầu.');return}
     if(f.request_kind==='overtime'&&(!isValidNumber(f.hours,{min:0.5,max:12})||Number(f.hours)*2%1!==0)){setError('Số giờ OT phải từ 0,5 đến 12 giờ và theo bước 0,5 giờ.');return}
     if(String(f.reason||'').trim().length<3){setError('Lý do phải có ít nhất 3 ký tự.');return}
@@ -468,12 +478,17 @@ function SelfLeaveForm({ types, done }) {
   return <form className="form-stack" onSubmit={submit}>
     {error&&<div className="form-error" role="alert">{error}</div>}
     <label>Loại đơn<select value={f.request_kind} onChange={e => setF({ ...f, request_kind: e.target.value })}><option value="leave">Đơn xin nghỉ phép</option><option value="overtime">Đăng ký tăng ca (OT)</option></select></label>
+    {f.request_kind === 'leave' && leaveBalance && <div className={`leave-form-hint ${leaveBalance.is_probation || Number(leaveBalance.remaining_annual || 0) <= 0 ? 'warn' : 'info'}`}>
+      {leaveBalance.is_probation
+        ? <>Đang <b>thử việc</b>: chưa dùng được phép năm (nghỉ phép năm tính không lương; nghỉ ốm/thai sản theo BHXH; việc riêng Điều 115 vẫn hưởng lương).</>
+        : <>Quỹ phép năm còn <b>{leaveBalance.remaining_annual}/{leaveBalance.annual_quota} ngày</b>{Number(leaveBalance.remaining_annual || 0) <= 0 ? ' (đã hết phép năm; nghỉ phép năm sẽ tính không lương)' : ' (nếu nghỉ vượt quỹ, phần vượt sẽ tự tách sang không lương)'}.</>}
+    </div>}
     {f.request_kind === 'leave' && <label>Loại phép<select value={f.leave_type_id} onChange={e => setF({ ...f, leave_type_id: e.target.value })}>{types.map(t => <option key={t.id} value={t.id}>{t.leave_name}</option>)}</select></label>}
     <div className="two-col">
-      <label>{f.request_kind === 'overtime' ? 'Ngày tăng ca' : 'Từ ngày'}<input type="date" required value={f.start_date} onChange={e => setF({ ...f, start_date: e.target.value })} /></label>
+      <label>{f.request_kind === 'overtime' ? 'Ngày tăng ca' : 'Từ ngày'}<input type="date" min={today} required value={f.start_date} onChange={e => setF({ ...f, start_date: e.target.value, end_date: f.request_kind === 'overtime' ? e.target.value : (f.end_date < e.target.value ? e.target.value : f.end_date) })} /></label>
       {f.request_kind === 'leave'
-        ? <label>Đến ngày<input type="date" required value={f.end_date} onChange={e => setF({ ...f, end_date: e.target.value })} /></label>
-        : <label>Số giờ OT<input type="number" step="0.5" min="0.5" value={f.hours} onChange={e => setF({ ...f, hours: e.target.value })} /></label>}
+        ? <label>Đến ngày<input type="date" min={f.start_date || today} required value={f.end_date} onChange={e => setF({ ...f, end_date: e.target.value })} /></label>
+        : <label>Số giờ OT<input type="number" step="0.5" min="0.5" max="12" value={f.hours} onChange={e => setF({ ...f, hours: e.target.value })} /></label>}
     </div>
     <label>Lý do<textarea required rows={3} value={f.reason} onChange={e => setF({ ...f, reason: e.target.value })} /></label>
     <button className="btn primary" disabled={busy}>{busy?'Đang gửi...':'Gửi đơn'}</button>
