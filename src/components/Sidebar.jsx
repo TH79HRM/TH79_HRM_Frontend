@@ -5,7 +5,7 @@ import {
   GraduationCap,Settings2,UserRound,ClipboardCheck,
   FileBarChart,ChevronDown,ChevronRight,BarChart3,
   ScanFace,CalendarOff,Bell,Search,Moon,Sun,Download,KeyRound,LogOut,
-  TriangleAlert,Camera,ShieldCheck,Workflow,ChevronLeft
+  TriangleAlert,Camera,ShieldCheck,Workflow,ChevronLeft,CheckCircle2
 } from 'lucide-react';
 import {useAuth} from '../hooks/useAuth';
 import {api} from '../lib/api';
@@ -71,11 +71,25 @@ export default function Sidebar({mobileOpen,onMobileClose,onCommand,collapsed,on
   },[dark]);
 
   const canViewDashboard=has('dashboard.view');
+  const canSearchQuick=has('employee.view')||canViewDashboard;
 
   useEffect(()=>{
-    if(!canViewDashboard){setAlerts([]);return;}
-    api('/dashboard').then(r=>setAlerts(r.alerts||[])).catch(()=>{});
-  },[canViewDashboard]);
+    let active=true;
+    if(canViewDashboard){
+      api('/dashboard')
+        .then(r=>{if(active)setAlerts(r.alerts||[]);})
+        .catch(()=>{if(active)setAlerts([]);});
+      return()=>{active=false;};
+    }
+    if(!user?.employee_id){
+      setAlerts([]);
+      return undefined;
+    }
+    api('/self-service/notifications')
+      .then(r=>{if(active)setAlerts(r.items||r.alerts||[]);})
+      .catch(()=>{if(active)setAlerts([]);});
+    return()=>{active=false;};
+  },[canViewDashboard,user?.employee_id]);
 
   useEffect(()=>{
     const ready=()=>setCanInstall(Boolean(window.__TH79_PWA_INSTALL_PROMPT__));
@@ -101,6 +115,7 @@ export default function Sidebar({mobileOpen,onMobileClose,onCommand,collapsed,on
   const storedAvatar=user?.avatar_cloudinary_secure_url||user?.avatar_path||'';
   const avatar=!avatarBroken&&/^https?:\/\//i.test(String(storedAvatar))?storedAvatar:null;
   const displayName=user?.full_name||user?.username||'Quản trị viên';
+  const homeTo=canViewDashboard?'/':(user?.employee_id?'/me':'/change-password');
 
   const upload=async e=>{
     const f=e.target.files?.[0];
@@ -152,57 +167,67 @@ export default function Sidebar({mobileOpen,onMobileClose,onCommand,collapsed,on
           <ChevronRight/>
         </button>}
 
-        <button className={`base-rail-btn ${location.pathname==='/'?'active':''}`} type="button" title="Tổng quan" onClick={()=>{nav('/');onMobileClose?.()}}>
+        {canViewDashboard&&<button className={`base-rail-btn ${location.pathname==='/'?'active':''}`} type="button" title="Tổng quan" aria-label="Tổng quan" onClick={()=>{nav('/');onMobileClose?.()}}>
           <LayoutDashboard/>
-        </button>
+        </button>}
 
-        {has('employee.view')&&<button className={`base-rail-btn ${location.pathname.startsWith('/employees')?'active':''}`} type="button" title="Nhân sự" onClick={()=>{nav('/employees');onMobileClose?.()}}>
+        {!canViewDashboard&&user?.employee_id&&<button className={`base-rail-btn ${location.pathname==='/me'?'active':''}`} type="button" title="Cổng cá nhân" aria-label="Cổng cá nhân" onClick={()=>{nav('/me');onMobileClose?.()}}>
+          <UserRound/>
+        </button>}
+
+        {has('employee.view')&&<button className={`base-rail-btn ${location.pathname.startsWith('/employees')?'active':''}`} type="button" title="Nhân sự" aria-label="Nhân sự" onClick={()=>{nav('/employees');onMobileClose?.()}}>
           <Users/>
         </button>}
 
-        {has('attendance.view')&&<button className={`base-rail-btn ${location.pathname.startsWith('/attendance')||location.pathname.startsWith('/leave')?'active':''}`} type="button" title="Chấm công & Nghỉ phép" onClick={()=>{nav('/attendance');onMobileClose?.()}}>
+        {has('attendance.view')&&<button className={`base-rail-btn ${location.pathname.startsWith('/attendance')||location.pathname.startsWith('/leave')?'active':''}`} type="button" title="Chấm công & Nghỉ phép" aria-label="Chấm công & Nghỉ phép" onClick={()=>{nav('/attendance');onMobileClose?.()}}>
           <ScanFace/>
         </button>}
 
-        {has('organization.view')&&<button className={`base-rail-btn ${location.pathname.startsWith('/system')||location.pathname.startsWith('/activity')?'active':''}`} type="button" title="Cấu hình & Hệ thống" onClick={()=>{nav('/system');onMobileClose?.()}}>
+        {has('organization.view')&&<button className={`base-rail-btn ${location.pathname.startsWith('/system')||location.pathname.startsWith('/activity')?'active':''}`} type="button" title="Cấu hình & Hệ thống" aria-label="Cấu hình & Hệ thống" onClick={()=>{nav('/system');onMobileClose?.()}}>
           <Settings2/>
         </button>}
 
         <div className="base-rail-notify" ref={notifyRef}>
-          <button className={`base-rail-btn ${notificationsOpen?'active':''}`} type="button" title="Thông báo & Cảnh báo" onClick={()=>setNotificationsOpen(v=>!v)}>
+          <button className={`base-rail-btn ${notificationsOpen?'active':''}`} type="button" title={canViewDashboard?'Thông báo & Cảnh báo':'Thông báo cá nhân'} aria-label="Thông báo" onClick={()=>setNotificationsOpen(v=>!v)}>
             <Bell/>
             {alerts.length>0&&<span className="base-rail-badge">{alerts.length>99?'99+':alerts.length}</span>}
           </button>
           {notificationsOpen&&<div className="base-notify-popover">
             <div className="notification-head">
-              <div><strong>Trung tâm cảnh báo</strong><small>Việc nhân sự cần ưu tiên</small></div>
+              <div>
+                <strong>{canViewDashboard?'Trung tâm cảnh báo':'Thông báo cá nhân'}</strong>
+                <small>{canViewDashboard?'Việc nhân sự cần ưu tiên':'Đơn từ đã xử lý & phiếu lương mới'}</small>
+              </div>
               <span>{alerts.length}</span>
             </div>
             <div className="notification-list">
-              {alerts.length?alerts.slice(0,12).map((a,i)=><button key={`${a.type||'alert'}-${a.employee_id||i}-${i}`} className={`notification-item ${a.severity||'info'}`} onClick={()=>{setNotificationsOpen(false);onMobileClose?.();a.href&&nav(a.href)}}>
-                <span className="notification-icon"><TriangleAlert/></span>
-                <span><strong>{a.title}</strong><small>{a.detail}</small></span>
-              </button>):<div className="notification-empty"><Bell/><strong>Không có cảnh báo mới</strong><small>Mọi dữ liệu đang ổn định.</small></div>}
+              {alerts.length?alerts.slice(0,12).map((a,i)=>{
+                const NotifIcon=a.type==='payslip'?WalletCards:a.severity==='success'?CheckCircle2:TriangleAlert;
+                return <button key={`${a.id||a.type||'alert'}-${a.employee_id||i}-${i}`} type="button" className={`notification-item ${a.severity||'info'}`} onClick={()=>{setNotificationsOpen(false);onMobileClose?.();a.href&&nav(a.href)}}>
+                  <span className="notification-icon"><NotifIcon/></span>
+                  <span><strong>{a.title}</strong><small>{a.detail}</small></span>
+                </button>;
+              }):<div className="notification-empty"><Bell/><strong>{canViewDashboard?'Không có cảnh báo mới':'Không có thông báo mới'}</strong><small>{canViewDashboard?'Mọi dữ liệu đang ổn định.':'Kết quả duyệt đơn và phiếu lương mới sẽ hiển thị tại đây.'}</small></div>}
             </div>
           </div>}
         </div>
 
-        <button className="base-rail-btn" type="button" title="Tìm kiếm nhanh (Ctrl+K)" onClick={()=>{onMobileClose?.();onCommand?.()}}>
+        {canSearchQuick&&<button className="base-rail-btn" type="button" title="Tìm kiếm nhanh (Ctrl+K)" aria-label="Tìm kiếm nhanh" onClick={()=>{onMobileClose?.();onCommand?.()}}>
           <Search/>
-        </button>
+        </button>}
       </div>
 
       <div className="base-rail-bottom">
-        <button className="base-rail-btn" type="button" title={dark?'Chế độ sáng':'Chế độ tối'} onClick={()=>setDark(v=>!v)}>
+        <button className="base-rail-btn" type="button" title={dark?'Chế độ sáng':'Chế độ tối'} aria-label={dark?'Chế độ sáng':'Chế độ tối'} onClick={()=>setDark(v=>!v)}>
           {dark?<Sun/>:<Moon/>}
         </button>
-        {canInstall&&<button className="base-rail-btn install-ready" type="button" title="Cài ứng dụng desktop" onClick={installApp}>
+        {canInstall&&<button className="base-rail-btn install-ready" type="button" title="Cài ứng dụng desktop" aria-label="Cài ứng dụng desktop" onClick={installApp}>
           <Download/>
         </button>}
-        <button className={`base-rail-btn ${location.pathname==='/change-password'?'active':''}`} type="button" title="Đổi mật khẩu" onClick={()=>{nav('/change-password');onMobileClose?.()}}>
+        <button className={`base-rail-btn ${location.pathname==='/change-password'?'active':''}`} type="button" title="Đổi mật khẩu" aria-label="Đổi mật khẩu" onClick={()=>{nav('/change-password');onMobileClose?.()}}>
           <KeyRound/>
         </button>
-        <button className="base-rail-btn danger" type="button" title="Đăng xuất" onClick={doLogout}>
+        <button className="base-rail-btn danger" type="button" title="Đăng xuất" aria-label="Đăng xuất" onClick={doLogout}>
           <LogOut/>
         </button>
       </div>
@@ -221,7 +246,7 @@ export default function Sidebar({mobileOpen,onMobileClose,onCommand,collapsed,on
           >
             <ChevronLeft/>
           </button>
-          <NavLink className="base-subnav-title" to="/" onClick={onMobileClose}>
+          <NavLink className="base-subnav-title" to={homeTo} onClick={onMobileClose}>
             <div>
               <strong>TH79 HRM</strong>
               <small>{displayName}</small>

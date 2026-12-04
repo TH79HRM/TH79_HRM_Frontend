@@ -1,5 +1,5 @@
 import {NavLink,useLocation} from 'react-router-dom';
-import {House,Users,Plus,Activity,UserRound,Workflow} from 'lucide-react';
+import {House,Users,Plus,Activity,UserRound,Workflow,KeyRound} from 'lucide-react';
 import {useAuth} from '../hooks/useAuth';
 
 function Item({to,label,Icon,end=false,exclude=''}){
@@ -13,6 +13,19 @@ function Item({to,label,Icon,end=false,exclude=''}){
 
 export default function MobileBottomNav(){
   const {has,user}=useAuth();
+  const isEssOnly=!has('dashboard.view')&&!has('employee.view');
+
+  if(isEssOnly){
+    return <nav
+      className="mobile-bottom-nav"
+      aria-label="Điều hướng nhanh trên điện thoại"
+      style={{gridTemplateColumns:'repeat(2, minmax(0, 1fr))'}}
+    >
+      <Item to="/me" label="Cá nhân" Icon={UserRound}/>
+      <Item to="/change-password" label="Đổi MK" Icon={KeyRound}/>
+    </nav>;
+  }
+
   const centerTo=has('employee.create')?'/employees/new':'/onboarding';
   const CenterIcon=has('employee.create')?Plus:Workflow;
   const activityTo=has('audit.view')?'/activity':'/onboarding';
