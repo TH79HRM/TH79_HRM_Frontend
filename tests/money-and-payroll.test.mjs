@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { computeMoneyEdit, formatVndDigits, parseVndDigits } from '../src/lib/money.js';
 import { foldVietnamese } from '../src/lib/format.js';
+import { detectModifiedAdjustmentFields, summarizeAdjustmentLogs } from '../src/lib/payrollAdjustments.js';
 
 function simulateTyping(sequence, initialValue = 0) {
   let value = initialValue;
@@ -76,4 +77,22 @@ test('foldVietnamese normalizes Vietnamese accents and đ/Đ for search', () => 
   assert.equal(foldVietnamese('Đặng Thị Phương Thảo'), 'dang thi phuong thao');
   assert.equal(foldVietnamese('  TRẦN VĂN ĐỨC  '), 'tran van duc');
   assert.equal(foldVietnamese(''), '');
+});
+
+test('detectModifiedAdjustmentFields and summarizeAdjustmentLogs track manual edits accurately', () => {
+  const initial = { actual_work_days: 25, bonus: 0, advance_deduction: 0, other_deduction: 0 };
+  assert.equal(detectModifiedAdjustmentFields(initial, { ...initial }).length, 0);
+
+  const changes = detectModifiedAdjustmentFields(initial, { ...initial, bonus: 120000, actual_work_days: 25.5 });
+  assert.equal(changes.length, 2);
+  assert.deepEqual(changes.map(c => c.field), ['actual_work_days', 'bonus']);
+
+  const summary = summarizeAdjustmentLogs({
+    adjustment_logs: [
+      { field: 'bonus', label: 'Thưởng', old_value: 0, new_value: 120000, reason: 'Thưởng chuyên cần', actor: 'admin' }
+    ]
+  });
+  assert.match(summary, /Thưởng/);
+  assert.match(summary, /120\.000/);
+  assert.match(summary, /Thưởng chuyên cần/);
 });

@@ -3,7 +3,7 @@ import {Link} from 'react-router-dom';
 import {
   AlertTriangle,ArrowDown,ArrowUp,ArrowUpDown,Banknote,Bookmark,Building2,Calculator,
   CalendarDays,Check,CheckCircle2,ChevronDown,ChevronLeft,ChevronRight,Columns3,Download,
-  Eye,FileCheck2,FileSpreadsheet,History,Info,Layers,Lock,MessageSquareWarning,Plus,
+  Eye,FileCheck2,FileSpreadsheet,History,Info,Layers,Lock,MessageSquareWarning,Paperclip,Plus,
   RefreshCw,RotateCcw,Save,Search,Settings2,ShieldCheck,Trash2,TriangleAlert,Unlock,
   UsersRound,WalletCards,X
 } from 'lucide-react';
@@ -12,6 +12,14 @@ import {Loading,PageHeader,Modal,Empty,Toast} from '../components/ui';
 import PayslipModal from '../components/PayslipModal';
 import MoneyInput from '../components/MoneyInput';
 import {employeeRouteId,fmtDate,foldVietnamese,initials,money} from '../lib/format';
+import {
+  ADJUSTMENT_FIELD_LABELS,
+  MIN_ADJUSTMENT_REASON_LENGTH,
+  detectModifiedAdjustmentFields,
+  formatAdjustmentValue,
+  readProofFileAsDataUrl,
+  summarizeAdjustmentLogs
+} from '../lib/payrollAdjustments';
 import {useAuth} from '../hooks/useAuth';
 import {isValidNumber} from '../lib/validation';
 
@@ -235,7 +243,7 @@ function exportPayrollCsv(rows,filename){
     'Lương áp dụng','Ngày công','Công chuẩn','Phụ cấp','Giờ OT','Tiền OT',
     'Thưởng','Thu nhập khác','Tổng Gross','BHXH NLĐ','BHYT NLĐ','BHTN NLĐ',
     'Thuế TNCN','Tạm ứng','Khấu trừ khác','Tổng khấu trừ',
-    'Thực lãnh','BH DN đóng','Phản hồi NV','Ghi chú'
+    'Thực lãnh','BH DN đóng','Phản hồi NV','Lý do điều chỉnh','Ghi chú'
   ];
   const esc=v=>`"${String(v??'').replace(/"/g,'""')}"`;
   const lines=[
@@ -271,6 +279,7 @@ function exportPayrollCsv(rows,filename){
         displayNet,
         getEmployerInsuranceTotal(item),
         fb,
+        summarizeAdjustmentLogs(item),
         item.note||''
       ].map(esc).join(',');
     })
@@ -301,6 +310,7 @@ export default function Payroll(){
   const [openAudit,setOpenAudit]=useState(false);
   const [auditState,setAuditState]=useState({loading:false,error:'',items:[]});
   const [confirmDialog,setConfirmDialog]=useState(null);
+  const [workDaysReasonModal,setWorkDaysReasonModal]=useState(null);
   const [payslip,setPayslip]=useState(null);
   const [drawerItemId,setDrawerItemId]=useState(null);
   const [busy,setBusy]=useState(false);
@@ -1340,8 +1350,7 @@ export default function Payroll(){
                         isLocked={isLocked}
                         busy={busy}
                         canViewSensitive={canViewSensitive}
-                        localPatch={patch=>localPatch(item,patch)}
-                        save={patch=>saveItem(item,patch)}
+                        onRequestWorkDaysChange={(nextDays,revert)=>setWorkDaysReasonModal({item,nextDays,revert})}
                         onUndo={()=>undoItem(item)}
                         openPayslip={()=>openPayslip(item)}
                         openDrawer={()=>setDrawerItemId(itemKey(item))}
@@ -1358,8 +1367,7 @@ export default function Payroll(){
                     isLocked={isLocked}
                     busy={busy}
                     canViewSensitive={canViewSensitive}
-                    localPatch={patch=>localPatch(item,patch)}
-                    save={patch=>saveItem(item,patch)}
+                    onRequestWorkDaysChange={(nextDays,revert)=>setWorkDaysReasonModal({item,nextDays,revert})}
                     onUndo={()=>undoItem(item)}
                     openPayslip={()=>openPayslip(item)}
                     openDrawer={()=>setDrawerItemId(itemKey(item))}
@@ -1502,6 +1510,25 @@ export default function Payroll(){
       </div>}
     </Modal>
 
+    <Modal open={Boolean(workDaysReasonModal)} onClose={()=>{workDaysReasonModal?.revert?.();setWorkDaysReasonModal(null);}} title="Lý do điều chỉnh ngày công">
+      {workDaysReasonModal&&<WorkDaysReasonForm
+        item={workDaysReasonModal.item}
+        nextDays={workDaysReasonModal.nextDays}
+        onCancel={()=>{workDaysReasonModal.revert?.();setWorkDaysReasonModal(null);}}
+        onSubmit={async payload=>{
+          const target=workDaysReasonModal.item;
+          const ok=await saveItem(target,payload);
+          if(ok){
+            notify(`Đã lưu ngày công và lý do cho ${resolveEmployeeName(target)||`NV #${target.employee_id}`}.`);
+            setWorkDaysReasonModal(null);
+          }else{
+            workDaysReasonModal.revert?.();
+          }
+          return ok;
+        }}
+      />}
+    </Modal>
+
     <PayslipModal data={payslip} onClose={()=>setPayslip(null)} notify={notify}/>
   </>;
 }
@@ -1525,15 +1552,36 @@ function FeedbackBadge({status,note}){
   return <span className={`badge ${meta.tone}`} title={note||meta.label}>{meta.label}</span>;
 }
 
-function PayrollRow({item,selected,onToggleSelect,showCols,canEdit,isLocked,busy,canViewSensitive,localPatch,save,onUndo,openPayslip,openDrawer}){
+function PayrollRow({item,selected,onToggleSelect,showCols,canEdit,isLocked,busy,canViewSensitive,onRequestWorkDaysChange,onUndo,openPayslip,openDrawer}){
   const e=item.employee||{};
   const age=canViewSensitive?employeeAge(e.date_of_birth):null;
   const manualFields=manualDeductionFields(item);
   const isManual=Boolean(item.manual_deductions)||manualFields.length>0;
   const canMutate=canEdit&&!isLocked;
   const canUndo=canMutate&&Boolean(item.has_previous_snapshot||item.previous_snapshot);
-  const num=(field,value)=>{if(!canMutate)return;localPatch({[field]:value});};
-  const commit=(field,value)=>{if(!canMutate)return;save({[field]:Number(value)||0});};
+  const [draftDays,setDraftDays]=useState(String(item.actual_work_days??0));
+  useEffect(()=>{setDraftDays(String(item.actual_work_days??0));},[item.actual_work_days]);
+
+  const commitWorkDays=()=>{
+    if(!canMutate||missingIdentity)return;
+    const orig=Number(item.actual_work_days??0);
+    const parsed=Number(draftDays);
+    if(draftDays===''||Number.isNaN(parsed)||parsed<0){
+      setDraftDays(String(orig));
+      return;
+    }
+    const std=Math.max(1,Number(item.standard_work_days)||26);
+    if(Math.abs(parsed-orig)<=1e-6){
+      setDraftDays(String(orig));
+      return;
+    }
+    if(parsed>std*2||Math.abs(parsed*4-Math.round(parsed*4))>1e-6){
+      setDraftDays(String(orig));
+      onRequestWorkDaysChange(orig,()=>setDraftDays(String(orig)));
+      return;
+    }
+    onRequestWorkDaysChange(parsed,()=>setDraftDays(String(orig)));
+  };
   const rawNet=(Number(item.gross_salary)||0)-(Number(item.total_deduction)||0);
   const displayNet=Math.max(0,Number(item.net_salary??rawNet)||0);
   const isClamped=rawNet<0;
@@ -1588,11 +1636,12 @@ function PayrollRow({item,selected,onToggleSelect,showCols,canEdit,isLocked,busy
               min="0"
               step="0.25"
               disabled={isLocked||busy||missingIdentity}
-              title={missingIdentity?'Nhân viên chưa có tên — vui lòng bổ sung hồ sơ trước khi tính lương':isLocked?'Kỳ lương đang khóa chỉnh sửa':'Nhập ngày công thực tế (bước 0,25), tự lưu khi rời ô'}
-              value={item.actual_work_days??0}
+              title={missingIdentity?'Nhân viên chưa có tên — vui lòng bổ sung hồ sơ trước khi tính lương':isLocked?'Kỳ lương đang khóa chỉnh sửa':'Nhập ngày công thực tế (bước 0,25), nhập lý do kế toán khi xác nhận'}
+              value={draftDays}
               onWheel={ev=>ev.currentTarget.blur()}
-              onChange={ev=>num('actual_work_days',ev.target.value)}
-              onBlur={ev=>commit('actual_work_days',ev.target.value)}
+              onChange={ev=>setDraftDays(ev.target.value)}
+              onBlur={commitWorkDays}
+              onKeyDown={ev=>{if(ev.key==='Enter'){ev.preventDefault();ev.currentTarget.blur();}else if(ev.key==='Escape'){setDraftDays(String(item.actual_work_days??0));ev.currentTarget.blur();}}}
             />
             <span>/ {item.standard_work_days||26}</span>
           </div>
@@ -1759,6 +1808,26 @@ function PayrollDetailDrawer({item,isDraft,isLocked,canManage,prorateAllowances=
           {canManage&&!isLocked&&isManual&&<button type="button" className="btn ghost small" disabled={busy} onClick={onRestoreAuto}><RefreshCw size={14}/> Khôi phục tự động</button>}
         </div>
 
+        {/* Accounting Adjustment Reason History */}
+        {Array.isArray(item.adjustment_logs)&&item.adjustment_logs.length>0&&<div style={{border:'1px solid var(--border)',borderRadius:10,padding:'10px 12px',background:'var(--bg-subtle, #f8fafc)'}}>
+          <div style={{display:'flex',alignItems:'center',gap:6,marginBottom:8}}>
+            <History size={14}/>
+            <strong style={{fontSize:13}}>Lịch sử lý do điều chỉnh ({item.adjustment_logs.length})</strong>
+          </div>
+          <div style={{display:'grid',gap:8,maxHeight:190,overflowY:'auto'}}>
+            {item.adjustment_logs.slice().reverse().map((adj,idx)=><div key={`${adj.field}-${adj.at||idx}`} style={{fontSize:12.5,borderBottom:'1px dashed var(--border)',paddingBottom:6}}>
+              <div style={{display:'flex',justifyContent:'space-between',gap:8,flexWrap:'wrap'}}>
+                <strong>{adj.label||ADJUSTMENT_FIELD_LABELS[adj.field]||adj.field}: {formatAdjustmentValue(adj.field,adj.old_value)} → {formatAdjustmentValue(adj.field,adj.new_value)}</strong>
+                <span style={{color:'var(--muted)',fontSize:11.5}}>{adj.actor||'—'}{adj.at?` · ${fmtDateTime(adj.at)}`:''}</span>
+              </div>
+              <div style={{marginTop:2}}>Lý do: <span>{adj.reason}</span></div>
+              {adj.proof_data_url&&<a href={adj.proof_data_url} download={adj.proof_file_name||'minh-chung'} target="_blank" rel="noreferrer" className="link-btn" style={{fontSize:11.5,display:'inline-flex',alignItems:'center',gap:4,marginTop:2}}>
+                <Paperclip size={12}/> {adj.proof_file_name||'Xem tệp minh chứng'}
+              </a>}
+            </div>)}
+          </div>
+        </div>}
+
         {/* Inline PayrollItemForm */}
         <PayrollItemForm
           key={`${itemKey(item)}-${item.updated_at||item.net_salary||0}`}
@@ -1836,7 +1905,12 @@ function PayrollItemForm({item,isDraft,isLocked,prorateAllowances=true,compact=f
     other_deduction:item.other_deduction??0,
     note:item.note||''
   });
+  const [reason,setReason]=useState('');
+  const [proof,setProof]=useState(null);
   const [busy,setBusy]=useState(false),[error,setError]=useState('');
+
+  const modifiedAdjustments=useMemo(()=>detectModifiedAdjustmentFields(item,f),[item,f]);
+  const needsReason=modifiedAdjustments.length>0;
 
   const standardDays=Math.max(1,Number(item.standard_work_days)||26);
   const actualDays=Math.max(0,Number(f.actual_work_days)||0);
@@ -1880,6 +1954,12 @@ function PayrollItemForm({item,isDraft,isLocked,prorateAllowances=true,compact=f
     if(exceedsGross){setError(`${DEDUCTION_LABELS[exceedsGross]} không được vượt Gross tạm tính (${money(gross)}).`);return}
     if(totalDeduction>gross){setError(`Tổng khấu trừ (${money(totalDeduction)}) không được vượt Gross tạm tính (${money(gross)}).`);return}
 
+    const trimmedReason=reason.trim();
+    if(needsReason&&trimmedReason.length<MIN_ADJUSTMENT_REASON_LENGTH){
+      setError(`Vui lòng nhập lý do điều chỉnh cho kế toán (tối thiểu ${MIN_ADJUSTMENT_REASON_LENGTH} ký tự).`);
+      return;
+    }
+
     // Build payload cleanly: ONLY include statutory deduction keys that the user actually modified
     // so editing bonus/advance/note never freezes manual_deductions = true!
     const payload={
@@ -1891,7 +1971,9 @@ function PayrollItemForm({item,isDraft,isLocked,prorateAllowances=true,compact=f
       other_income:Number(f.other_income)||0,
       tax_dependents:Number(f.tax_dependents)||0,
       advance_deduction:Number(f.advance_deduction)||0,
-      note:f.note
+      note:f.note,
+      ...(trimmedReason?{reason:trimmedReason}:{}),
+      ...(proof?{proof_data_url:proof.dataUrl,proof_file_name:proof.fileName}:{})
     };
     for(const field of DEDUCTION_FIELDS){
       const nextVal=Number(f[field])||0;
@@ -1957,10 +2039,138 @@ function PayrollItemForm({item,isDraft,isLocked,prorateAllowances=true,compact=f
       </section>
     </div>
 
-    <label className="pe-note-field"><span>Ghi chú kỳ lương</span><textarea rows="2" disabled={isLocked} value={f.note} onChange={e=>set('note',e.target.value)} placeholder="Ghi chú kỳ lương, truy thu, tạm ứng, nghỉ không lương..."/></label>
+    <div style={{border:needsReason?'1px solid #f59e0b':'1px solid var(--border)',background:needsReason?'#fffbeb':'transparent',borderRadius:10,padding:12,display:'grid',gap:8}}>
+      <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:8,flexWrap:'wrap'}}>
+        <strong style={{fontSize:13}}>Lý do điều chỉnh cho kế toán {needsReason?<span style={{color:'#b91c1c'}}>* Bắt buộc</span>:<span style={{color:'var(--muted)',fontWeight:400}}>(khi sửa số tiền / ngày công)</span>}</strong>
+        {needsReason&&<small style={{color:'#92400e'}}>Đang sửa {modifiedAdjustments.length} mục</small>}
+      </div>
+      {needsReason&&<div style={{display:'flex',flexWrap:'wrap',gap:6}}>
+        {modifiedAdjustments.map(m=><span key={m.field} className="badge warning" style={{fontSize:11.5}}>
+          {m.label}: {formatAdjustmentValue(m.field,m.oldValue)} → {formatAdjustmentValue(m.field,m.newValue)}
+        </span>)}
+      </div>}
+      <textarea
+        rows="2"
+        disabled={isLocked}
+        required={needsReason}
+        minLength={needsReason?MIN_ADJUSTMENT_REASON_LENGTH:undefined}
+        maxLength={500}
+        value={reason}
+        onChange={e=>{setReason(e.target.value);if(error)setError('');}}
+        placeholder={needsReason?'VD: Thưởng KPI tháng 12 theo QĐ số 18 / Điều chỉnh bù công phép...':'Nhập lý do điều chỉnh nếu có thay đổi số liệu (tối thiểu 5 ký tự)...'}
+      />
+      <div style={{display:'flex',alignItems:'center',gap:8,flexWrap:'wrap',fontSize:12}}>
+        <label style={{display:'inline-flex',alignItems:'center',gap:6,cursor:isLocked?'not-allowed':'pointer',color:'var(--primary)'}}>
+          <Paperclip size={13}/>
+          <span>{proof?`Đã đính kèm: ${proof.fileName}`:'Đính kèm minh chứng (tùy chọn · ảnh/PDF ≤ 1,5MB)'}</span>
+          <input
+            type="file"
+            accept="image/png,image/jpeg,image/webp,application/pdf"
+            disabled={isLocked}
+            style={{display:'none'}}
+            onChange={async ev=>{
+              const file=ev.target.files?.[0];
+              ev.target.value='';
+              if(!file)return;
+              try{
+                const loaded=await readProofFileAsDataUrl(file);
+                setProof(loaded);
+                setError('');
+              }catch(err){setError(err.message||'Không đọc được tệp minh chứng.');}
+            }}
+          />
+        </label>
+        {proof&&<button type="button" className="btn ghost small" onClick={()=>setProof(null)}>Bỏ tệp</button>}
+      </div>
+    </div>
+
+    <label className="pe-note-field"><span>Ghi chú kỳ lương</span><textarea rows="2" disabled={isLocked} value={f.note} onChange={e=>set('note',e.target.value)} placeholder="Ghi chú kỳ lương (không thay thế lý do điều chỉnh)..."/></label>
     <div className="modal-actions payroll-drawer-actions">
       <button type="button" className="btn ghost" onClick={onCancel} disabled={busy}>Đóng</button>
-      {!isLocked&&<button className="btn primary" disabled={busy}><Save size={15}/> {busy?'Đang lưu...':'Lưu & tính lại'}</button>}
+      {!isLocked&&<button className="btn primary" disabled={busy||(needsReason&&reason.trim().length<MIN_ADJUSTMENT_REASON_LENGTH)}><Save size={15}/> {busy?'Đang lưu...':'Lưu & tính lại'}</button>}
+    </div>
+  </form>;
+}
+
+function WorkDaysReasonForm({item,nextDays,onSubmit,onCancel}){
+  const [days,setDays]=useState(nextDays);
+  const [reason,setReason]=useState('');
+  const [proof,setProof]=useState(null);
+  const [error,setError]=useState('');
+  const [busy,setBusy]=useState(false);
+  const std=Math.max(1,Number(item.standard_work_days)||26);
+
+  const submit=async e=>{
+    e.preventDefault();
+    const numDays=Number(days);
+    if(!isValidNumber(numDays,{min:0,max:std*2})||Math.abs(numDays*4-Math.round(numDays*4))>1e-6){
+      setError('Ngày công phải theo bước 0,25 và không vượt quá 2 lần công chuẩn.');
+      return;
+    }
+    if(Math.abs(numDays-(Number(item.actual_work_days)||0))<=1e-6){
+      onCancel();
+      return;
+    }
+    const trimmed=reason.trim();
+    if(trimmed.length<MIN_ADJUSTMENT_REASON_LENGTH){
+      setError(`Vui lòng nhập lý do điều chỉnh ngày công (tối thiểu ${MIN_ADJUSTMENT_REASON_LENGTH} ký tự).`);
+      return;
+    }
+    setError('');
+    setBusy(true);
+    try{
+      await onSubmit({
+        actual_work_days:numDays,
+        reason:trimmed,
+        ...(proof?{proof_data_url:proof.dataUrl,proof_file_name:proof.fileName}:{})
+      });
+    }finally{setBusy(false);}
+  };
+
+  return <form className="form-stack modal-form" onSubmit={submit}>
+    {error&&<div className="form-error" role="alert">{error}</div>}
+    <div style={{fontSize:13,background:'var(--bg-subtle,#f8fafc)',padding:'10px 12px',borderRadius:8,border:'1px solid var(--border)'}}>
+      <div><strong>{resolveEmployeeName(item)||`NV #${item.employee_id}`}</strong> ({resolveEmployeeCode(item)||`#${item.employee_id}`})</div>
+      <div style={{marginTop:4,color:'var(--muted)'}}>Ngày công cũ: <strong>{item.actual_work_days??0}</strong> → Ngày công mới: <strong>{days}</strong> / {std}</div>
+    </div>
+    <label>
+      Ngày công thực tế (bước 0,25)
+      <input type="number" min="0" max={std*2} step="0.25" value={days} onWheel={ev=>ev.currentTarget.blur()} onChange={e=>{setDays(e.target.value);if(error)setError('');}}/>
+    </label>
+    <label>
+      Lý do điều chỉnh cho kế toán (bắt buộc, ≥ 5 ký tự)
+      <textarea
+        rows="3"
+        autoFocus
+        required
+        minLength={MIN_ADJUSTMENT_REASON_LENGTH}
+        maxLength={500}
+        value={reason}
+        onChange={e=>{setReason(e.target.value);if(error)setError('');}}
+        placeholder="VD: Bổ sung công đi công tác / duyệt đơn quên chấm công..."
+      />
+    </label>
+    <div style={{display:'flex',alignItems:'center',gap:8,flexWrap:'wrap',fontSize:12}}>
+      <label style={{display:'inline-flex',alignItems:'center',gap:6,cursor:'pointer',color:'var(--primary)'}}>
+        <Paperclip size={13}/>
+        <span>{proof?`Đã đính kèm: ${proof.fileName}`:'Đính kèm minh chứng (tùy chọn · ảnh/PDF ≤ 1,5MB)'}</span>
+        <input
+          type="file"
+          accept="image/png,image/jpeg,image/webp,application/pdf"
+          style={{display:'none'}}
+          onChange={async ev=>{
+            const file=ev.target.files?.[0];
+            ev.target.value='';
+            if(!file)return;
+            try{setProof(await readProofFileAsDataUrl(file));setError('');}catch(err){setError(err.message||'Lỗi đọc tệp.');}
+          }}
+        />
+      </label>
+      {proof&&<button type="button" className="btn ghost small" onClick={()=>setProof(null)}>Bỏ tệp</button>}
+    </div>
+    <div className="modal-actions">
+      <button type="button" className="btn ghost" disabled={busy} onClick={onCancel}>Hủy</button>
+      <button type="submit" className="btn primary" disabled={busy||reason.trim().length<MIN_ADJUSTMENT_REASON_LENGTH}><Save size={15}/> {busy?'Đang lưu...':'Xác nhận & lưu'}</button>
     </div>
   </form>;
 }
@@ -2044,12 +2254,16 @@ function AuditLogPanel({state,onReload}){
         {state.items.map((log,idx)=>{
           const actor=log.actor_name||log.username||log.user_name||log.actor||(log.user_id?`User #${log.user_id}`:'Hệ thống');
           const reason=log.reason||log.new_values?.reason||log.description||'—';
+          const entries=Array.isArray(log.new_values?.adjustment_entries)?log.new_values.adjustment_entries:[];
           const diffText=summarizeAuditDiff(log.old_values,log.new_values);
           return <tr key={log.id||log._id||idx}>
             <td style={{whiteSpace:'nowrap'}}>{fmtDateTime(log.created_at)}</td>
             <td><strong>{actor}</strong></td>
             <td><span className="badge neutral">{AUDIT_ACTION_LABELS[log.action]||log.action||'—'}</span></td>
-            <td>{reason}</td>
+            <td>
+              <div>{reason}</div>
+              {entries.some(e=>e.has_proof||e.proof_file_name)&&<small style={{color:'var(--primary)',display:'inline-flex',alignItems:'center',gap:4,marginTop:2}}><Paperclip size={11}/> Có minh chứng đính kèm</small>}
+            </td>
             <td style={{fontSize:12,color:'var(--muted)',maxWidth:320}}>{diffText}</td>
           </tr>;
         })}

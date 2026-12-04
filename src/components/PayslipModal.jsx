@@ -3,6 +3,7 @@ import { Download, FileText, X } from 'lucide-react';
 import html2canvas from 'html2canvas';
 import { jsPDF } from 'jspdf';
 import { fmtDate, money } from '../lib/format';
+import { ADJUSTMENT_FIELD_LABELS, formatAdjustmentValue } from '../lib/payrollAdjustments';
 
 const DEDUCTION_FIELDS = [
   'social_insurance_employee',
@@ -179,6 +180,21 @@ const PayslipDocument = forwardRef(function PayslipDocument({ data }, ref) {
           <tr className="payslip-net"><td colSpan="2"><b>Thực lĩnh</b><strong>{money(displayNet)}</strong></td></tr>
         </tbody>
       </table>
+      {Array.isArray(i.adjustment_logs) && i.adjustment_logs.length > 0 && (
+        <div style={{ marginTop: 12, padding: '8px 10px', border: '1px solid #cbd5e1', borderRadius: 6, background: '#f8fafc', fontSize: 11.5 }}>
+          <strong style={{ display: 'block', marginBottom: 4 }}>Chi tiết lý do điều chỉnh kế toán</strong>
+          <ul style={{ margin: 0, paddingLeft: 16, display: 'grid', gap: 3 }}>
+            {i.adjustment_logs.slice(-8).reverse().map((adj, idx) => (
+              <li key={`${adj.field}-${adj.at || idx}`}>
+                <b>{adj.label || ADJUSTMENT_FIELD_LABELS[adj.field] || adj.field}:</b>{' '}
+                {formatAdjustmentValue(adj.field, adj.old_value)} → {formatAdjustmentValue(adj.field, adj.new_value)} —{' '}
+                <span>{adj.reason}</span>
+                {adj.actor ? <span style={{ color: '#64748b' }}> ({adj.actor}{adj.at ? ` · ${fmtDate(adj.at)}` : ''})</span> : null}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       <div className="payslip-foot">
         <span>Phiếu lương được xuất từ hệ thống HRM T&amp;H 79.</span>
         <span>Ngày xuất: {fmtDate(new Date())}</span>
