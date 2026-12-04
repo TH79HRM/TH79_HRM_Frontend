@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { computeMoneyEdit, formatVndDigits } from '../lib/money';
 
 export default function MoneyInput({
@@ -6,6 +6,7 @@ export default function MoneyInput({
   onChange,
   onNegative,
   onBlur,
+  onFocus,
   suffix = '',
   placeholder = '0',
   allowEmpty = true,
@@ -17,9 +18,15 @@ export default function MoneyInput({
 }) {
   const inputRef = useRef(null);
   const pendingCaret = useRef(null);
+  const [clearedEmpty, setClearedEmpty] = useState(false);
 
-  const display = formatVndDigits(value);
+  const formatted = formatVndDigits(value);
+  const display = clearedEmpty && (value === emptyValue || formatted === '0' || formatted === '') ? '' : formatted;
   const isNegative = /^[−-]/.test(String(value ?? '').trim());
+
+  useEffect(() => {
+    if (formatted !== '0' && formatted !== '') setClearedEmpty(false);
+  }, [formatted]);
 
   useLayoutEffect(() => {
     if (pendingCaret.current === null) return;
@@ -32,8 +39,18 @@ export default function MoneyInput({
   });
 
   const handleChange = e => {
-    const res = computeMoneyEdit(e.target.value, e.target.selectionStart, {
-      allowEmpty,
+    const raw = e.target.value;
+    // Allow clearing to an empty visual state while editing even when emptyValue is 0,
+    // so Backspace -> type "120000" yields "120.000" instead of "1.200.000".
+    if (raw === '' && (allowEmpty || emptyValue === 0)) {
+      setClearedEmpty(true);
+      pendingCaret.current = 0;
+      onChange(emptyValue);
+      return;
+    }
+    setClearedEmpty(false);
+    const res = computeMoneyEdit(raw, e.target.selectionStart, {
+      allowEmpty: allowEmpty || emptyValue === 0,
       allowNegativePreview
     });
     if (res.negative) {
@@ -49,6 +66,31 @@ export default function MoneyInput({
     onChange(nextVal);
   };
 
+  const handleFocus = e => {
+    const el = e.currentTarget;
+    if (el.value === '0') {
+      requestAnimationFrame(() => {
+        if (document.activeElement === el && el.value === '0') {
+          el.setSelectionRange(0, 1);
+        }
+      });
+    }
+    onFocus?.(e);
+  };
+
+  const handleMouseUp = e => {
+    const el = e.currentTarget;
+    if (el.value === '0' && el.selectionStart === 0 && el.selectionEnd === 0) {
+      e.preventDefault();
+      el.setSelectionRange(0, 1);
+    }
+  };
+
+  const handleBlur = e => {
+    setClearedEmpty(false);
+    onBlur?.(e);
+  };
+
   const inputEl = (
     <input
       {...props}
@@ -62,7 +104,9 @@ export default function MoneyInput({
       className={className}
       value={display}
       onChange={handleChange}
-      onBlur={onBlur}
+      onFocus={handleFocus}
+      onMouseUp={handleMouseUp}
+      onBlur={handleBlur}
     />
   );
 

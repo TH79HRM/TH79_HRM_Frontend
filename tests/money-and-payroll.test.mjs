@@ -47,6 +47,25 @@ test('typing 120000, 1000000, 12345, 0 into field initialized to 0 never telepor
   const cleared = computeMoneyEdit('', 0, { allowEmpty: false });
   assert.equal(cleared.value, 0);
   assert.equal(cleared.display, '0');
+  assert.equal(cleared.caret, 1);
+
+  // Simulate Backspace-to-empty (raw='') followed by typing '120000' -> '120.000' (not '1.200.000')
+  const afterBackspace = computeMoneyEdit('', 0, { allowEmpty: true });
+  assert.equal(afterBackspace.value, '');
+  assert.equal(afterBackspace.display, '');
+  assert.equal(afterBackspace.caret, 0);
+  let emptyStartVal = 0;
+  let emptyStartDisplay = '';
+  let emptyStartCaret = 0;
+  for (const ch of '120000') {
+    const raw = emptyStartDisplay.slice(0, emptyStartCaret) + ch + emptyStartDisplay.slice(emptyStartCaret);
+    const res = computeMoneyEdit(raw, emptyStartCaret + ch.length, { allowEmpty: true });
+    emptyStartVal = res.value;
+    emptyStartDisplay = res.display;
+    emptyStartCaret = res.caret;
+  }
+  assert.equal(emptyStartVal, 120000);
+  assert.equal(emptyStartDisplay, '120.000');
 });
 
 test('pasting 1.200.000 and inserting digit in middle keep exact digits and caret position', () => {
