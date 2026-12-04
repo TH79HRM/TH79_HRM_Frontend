@@ -10,7 +10,6 @@ const DEDUCTION_FIELDS = [
   'unemployment_insurance_employee',
   'personal_income_tax',
   'advance_deduction',
-  'late_penalty',
   'other_deduction'
 ];
 
@@ -129,7 +128,6 @@ const PayslipDocument = forwardRef(function PayslipDocument({ data }, ref) {
   const totalDeduction = i.total_deduction ?? DEDUCTION_FIELDS.reduce((sum, field) => sum + (Number(i[field]) || 0), 0);
   const exemptOtPay = Math.max(0, Number(i.exempt_ot_pay) || 0);
   const advanceDeduction = Math.max(0, Number(i.advance_deduction) || 0);
-  const latePenalty = Math.max(0, Number(i.late_penalty) || 0);
   const rawNet = (Number(i.gross_salary) || 0) - (Number(totalDeduction) || 0);
   const displayNet = Math.max(0, Number(i.net_salary ?? rawNet) || 0);
 
@@ -138,7 +136,6 @@ const PayslipDocument = forwardRef(function PayslipDocument({ data }, ref) {
 
   const extraRight = [];
   if (advanceDeduction > 0) extraRight.push({ label: 'Tạm ứng', value: advanceDeduction });
-  if (latePenalty > 0) extraRight.push({ label: 'Phạt đi muộn', value: latePenalty });
 
   const extraRowCount = Math.max(extraLeft.length, extraRight.length);
 

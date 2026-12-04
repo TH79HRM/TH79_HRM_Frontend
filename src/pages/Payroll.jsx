@@ -58,7 +58,7 @@ const SAVED_VIEWS_KEY='th79_payroll_views_v1';
 const DEFAULT_OPTIONAL_COLS={
   allowances:false,
   overtime:false,
-  advance_penalty:false,
+  advance:false,
   employer_si:false,
   feedback:true
 };
@@ -66,7 +66,7 @@ const DEFAULT_OPTIONAL_COLS={
 const OPTIONAL_COL_OPTIONS=[
   {key:'allowances',label:'Phụ cấp kỳ này'},
   {key:'overtime',label:'Tăng ca (OT)'},
-  {key:'advance_penalty',label:'Tạm ứng & Phạt'},
+  {key:'advance',label:'Tạm ứng'},
   {key:'employer_si',label:'BH doanh nghiệp đóng'},
   {key:'feedback',label:'Phản hồi nhân viên'}
 ];
@@ -112,7 +112,6 @@ const DEDUCTION_FIELDS=[
 const ALL_DEDUCTION_FIELDS=[
   ...STATUTORY_DEDUCTION_FIELDS,
   'advance_deduction',
-  'late_penalty',
   'other_deduction'
 ];
 
@@ -122,7 +121,6 @@ const DEDUCTION_LABELS={
   unemployment_insurance_employee:'BHTN',
   personal_income_tax:'Thuế TNCN',
   advance_deduction:'Tạm ứng',
-  late_penalty:'Phạt đi muộn',
   other_deduction:'Khấu trừ khác'
 };
 
@@ -236,7 +234,7 @@ function exportPayrollCsv(rows,filename){
     'STT','Mã NV','Họ và tên','Phòng ban','Chức vụ','Trạng thái',
     'Lương áp dụng','Ngày công','Công chuẩn','Phụ cấp','Giờ OT','Tiền OT',
     'Thưởng','Thu nhập khác','Tổng Gross','BHXH NLĐ','BHYT NLĐ','BHTN NLĐ',
-    'Thuế TNCN','Tạm ứng','Phạt đi muộn','Khấu trừ khác','Tổng khấu trừ',
+    'Thuế TNCN','Tạm ứng','Khấu trừ khác','Tổng khấu trừ',
     'Thực lãnh','BH DN đóng','Phản hồi NV','Ghi chú'
   ];
   const esc=v=>`"${String(v??'').replace(/"/g,'""')}"`;
@@ -268,7 +266,6 @@ function exportPayrollCsv(rows,filename){
         Number(item.unemployment_insurance_employee)||0,
         Number(item.personal_income_tax)||0,
         Number(item.advance_deduction)||0,
-        Number(item.late_penalty)||0,
         Number(item.other_deduction)||0,
         Number(item.total_deduction)||0,
         displayNet,
@@ -953,7 +950,7 @@ export default function Payroll(){
           value={money(reconciliation.totalDeduction)}
           icon={Calculator}
           tone="warning"
-          tip="Khấu trừ = BHXH (8%) + BHYT (1,5%) + BHTN (1%) + Thuế TNCN + Tạm ứng + Phạt đi muộn + Khấu trừ khác."
+          tip="Khấu trừ = BHXH (8%) + BHYT (1,5%) + BHTN (1%) + Thuế TNCN + Tạm ứng + Khấu trừ khác."
           delta={deductionDelta}
         />
         <PayrollStat
@@ -1297,7 +1294,7 @@ export default function Payroll(){
                   <th className="num" aria-sort={sortState.key==='gross_salary'?(sortState.dir==='asc'?'ascending':'descending'):'none'}>
                     <SortHeaderButton label={isDraft?'Gross (Tạm tính)':'Thu nhập (Gross)'} field="gross_salary" sortState={sortState} onSort={toggleSort} align="right"/>
                   </th>
-                  {showCols.advance_penalty&&<th className="num">Tạm ứng / Phạt</th>}
+                  {showCols.advance&&<th className="num">Tạm ứng</th>}
                   <th className="num" aria-sort={sortState.key==='total_deduction'?(sortState.dir==='asc'?'ascending':'descending'):'none'}>
                     <SortHeaderButton label="Khấu trừ" field="total_deduction" sortState={sortState} onSort={toggleSort} align="right"/>
                   </th>
@@ -1542,7 +1539,6 @@ function PayrollRow({item,selected,onToggleSelect,showCols,canEdit,isLocked,busy
   const isClamped=rawNet<0;
   const positionText=e.position_name||item.position_name||'';
   const deptText=e.department_name||item.department_name||'';
-  const advPenalty=(Number(item.advance_deduction)||0)+(Number(item.late_penalty)||0);
   const hasWarn=Boolean(item.below_si_floor)||(Number(item.negative_net_deficit)||0)>0||isClamped;
   const isProbation=getEmploymentStatus(item)==='probation';
   const empName=resolveEmployeeName(item);
@@ -1608,10 +1604,7 @@ function PayrollRow({item,selected,onToggleSelect,showCols,canEdit,isLocked,busy
       {Number(item.overtime_hours||0)>0&&<small className="block">{item.overtime_hours}h OT</small>}
     </td>}
     <td className="money-cell gross"><strong>{money(item.gross_salary)}</strong></td>
-    {showCols.advance_penalty&&<td className="money-cell">
-      <span>{money(advPenalty)}</span>
-      {advPenalty>0&&<small className="block">TƯ {money(item.advance_deduction||0)} · Phạt {money(item.late_penalty||0)}</small>}
-    </td>}
+    {showCols.advance&&<td className="money-cell">{money(item.advance_deduction||0)}</td>}
     <td className="money-cell"><strong>{money(item.total_deduction)}</strong></td>
     <td className="money-cell net">
       <strong>{money(displayNet)}</strong>
@@ -1840,7 +1833,6 @@ function PayrollItemForm({item,isDraft,isLocked,prorateAllowances=true,compact=f
     unemployment_insurance_employee:item.unemployment_insurance_employee??0,
     personal_income_tax:item.personal_income_tax??0,
     advance_deduction:item.advance_deduction??0,
-    late_penalty:item.late_penalty??0,
     other_deduction:item.other_deduction??0,
     note:item.note||''
   });
@@ -1888,8 +1880,8 @@ function PayrollItemForm({item,isDraft,isLocked,prorateAllowances=true,compact=f
     if(exceedsGross){setError(`${DEDUCTION_LABELS[exceedsGross]} không được vượt Gross tạm tính (${money(gross)}).`);return}
     if(totalDeduction>gross){setError(`Tổng khấu trừ (${money(totalDeduction)}) không được vượt Gross tạm tính (${money(gross)}).`);return}
 
-    // Build payload cleanly: ONLY include deduction keys that the user actually modified
-    // so editing bonus/advance/late_penalty/note never freezes manual_deductions = true!
+    // Build payload cleanly: ONLY include statutory deduction keys that the user actually modified
+    // so editing bonus/advance/note never freezes manual_deductions = true!
     const payload={
       actual_work_days:Number(f.actual_work_days)||0,
       allowance_total:Number(f.allowance_total)||0,
@@ -1899,7 +1891,6 @@ function PayrollItemForm({item,isDraft,isLocked,prorateAllowances=true,compact=f
       other_income:Number(f.other_income)||0,
       tax_dependents:Number(f.tax_dependents)||0,
       advance_deduction:Number(f.advance_deduction)||0,
-      late_penalty:Number(f.late_penalty)||0,
       note:f.note
     };
     for(const field of DEDUCTION_FIELDS){
@@ -1951,7 +1942,7 @@ function PayrollItemForm({item,isDraft,isLocked,prorateAllowances=true,compact=f
 
       <section className="pe-section">
         <div className="pe-section-head">
-          <h4>Khấu trừ, Tạm ứng &amp; Phạt</h4>
+          <h4>Khấu trừ &amp; Tạm ứng</h4>
           <small>Chỉ khóa thủ công BH/TNCN khi bạn thay đổi giá trị · BH DN: {money(getEmployerInsuranceTotal(item))}</small>
         </div>
         <div className="pe-fields-grid">
@@ -1960,9 +1951,9 @@ function PayrollItemForm({item,isDraft,isLocked,prorateAllowances=true,compact=f
           <label>BHTN<MoneyInput suffix="₫" emptyValue={0} disabled={isLocked} value={f.unemployment_insurance_employee} onChange={v=>setDeduction('unemployment_insurance_employee',v)} onNegative={()=>setError('Không cho phép số âm.')}/></label>
           <label>Thuế TNCN<MoneyInput suffix="₫" emptyValue={0} disabled={isLocked} value={f.personal_income_tax} onChange={v=>setDeduction('personal_income_tax',v)} onNegative={()=>setError('Không cho phép số âm.')}/></label>
           <label>Tạm ứng<MoneyInput suffix="₫" emptyValue={0} disabled={isLocked} value={f.advance_deduction} onChange={v=>setDeduction('advance_deduction',v)} onNegative={()=>setError('Không cho phép số âm.')}/></label>
-          <label>Phạt đi muộn<MoneyInput suffix="₫" emptyValue={0} disabled={isLocked} value={f.late_penalty} onChange={v=>setDeduction('late_penalty',v)} onNegative={()=>setError('Không cho phép số âm.')}/></label>
           <label>Khấu trừ khác<MoneyInput suffix="₫" emptyValue={0} disabled={isLocked} value={f.other_deduction} onChange={v=>setDeduction('other_deduction',v)} onNegative={()=>setError('Không cho phép số âm.')}/></label>
         </div>
+        {Number(item.late_penalty)>0&&<small style={{display:'block',marginTop:8,color:'var(--muted)'}}>Dữ liệu lịch sử trước đây: Phạt đi muộn {money(item.late_penalty)} (chỉ xem, đã bỏ khỏi công thức trừ lương).</small>}
       </section>
     </div>
 
@@ -2078,7 +2069,7 @@ function summarizeAuditDiff(oldVal,newVal){
     ['overtime_pay','Tiền OT'],
     ['bonus','Thưởng'],
     ['advance_deduction','Tạm ứng'],
-    ['late_penalty','Phạt đi muộn'],
+    ['late_penalty','Phạt đi muộn (lịch sử)'],
     ['other_deduction','Khấu trừ khác'],
     ['gross_salary','Gross'],
     ['total_deduction','Tổng khấu trừ'],
