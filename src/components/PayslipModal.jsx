@@ -2,13 +2,15 @@ import { forwardRef, useEffect, useRef, useState } from 'react';
 import { Download, FileText, X } from 'lucide-react';
 import html2canvas from 'html2canvas';
 import { jsPDF } from 'jspdf';
-import { money } from '../lib/format';
+import { fmtDate, money } from '../lib/format';
 
 const DEDUCTION_FIELDS = [
   'social_insurance_employee',
   'health_insurance_employee',
   'unemployment_insurance_employee',
   'personal_income_tax',
+  'advance_deduction',
+  'late_penalty',
   'other_deduction'
 ];
 
@@ -125,6 +127,21 @@ function payslipFilename(data) {
 const PayslipDocument = forwardRef(function PayslipDocument({ data }, ref) {
   const e = data.employee || {}, i = data.item || {}, p = data.period || {}, c = data.company || {};
   const totalDeduction = i.total_deduction ?? DEDUCTION_FIELDS.reduce((sum, field) => sum + (Number(i[field]) || 0), 0);
+  const exemptOtPay = Math.max(0, Number(i.exempt_ot_pay) || 0);
+  const advanceDeduction = Math.max(0, Number(i.advance_deduction) || 0);
+  const latePenalty = Math.max(0, Number(i.late_penalty) || 0);
+  const rawNet = (Number(i.gross_salary) || 0) - (Number(totalDeduction) || 0);
+  const displayNet = Math.max(0, Number(i.net_salary ?? rawNet) || 0);
+
+  const extraLeft = [];
+  if (exemptOtPay > 0) extraLeft.push({ label: 'OT miễn thuế TNCN', value: exemptOtPay });
+
+  const extraRight = [];
+  if (advanceDeduction > 0) extraRight.push({ label: 'Tạm ứng', value: advanceDeduction });
+  if (latePenalty > 0) extraRight.push({ label: 'Phạt đi muộn', value: latePenalty });
+
+  const extraRowCount = Math.max(extraLeft.length, extraRight.length);
+
   return (
     <div className="payslip-document" ref={ref}>
       <div className="payslip-company">
@@ -144,27 +161,31 @@ const PayslipDocument = forwardRef(function PayslipDocument({ data }, ref) {
         <tbody>
           <tr><td><b>Họ Tên NV:</b> {e.full_name || '—'}</td><td><b>Mã NV:</b> {e.employee_code || e.id || '—'}</td></tr>
           <tr><td><b>Chức Danh:</b> {e.position_name || '—'}</td><td><b>STK:</b> {e.bank_account_number || '—'} {e.bank_name ? `(${e.bank_name})` : ''}</td></tr>
-          <tr><td><b>Nhận Việc:</b> {dateVN(e.join_date)}</td><td><b>Ngày công chuẩn:</b> {i.standard_work_days || 0}</td></tr>
+          <tr><td><b>Nhận Việc:</b> {fmtDate(e.join_date)}</td><td><b>Ngày công chuẩn:</b> {i.standard_work_days || 0}</td></tr>
           <tr><td><b>Công thực tế:</b> {i.actual_work_days || 0}</td><td><b>Các khoản khấu trừ:</b></td></tr>
           <tr><td><b>Lương áp dụng:</b> {money(i.applied_salary)}</td><td><b>BHXH</b><span>{money(i.social_insurance_employee)}</span></td></tr>
           <tr><td><b>Lương theo công:</b> {money(i.salary_by_work_days)}</td><td><b>BHYT</b><span>{money(i.health_insurance_employee)}</span></td></tr>
           <tr><td><b>Phụ cấp:</b> {money(i.allowance_total)}</td><td><b>BHTN</b><span>{money(i.unemployment_insurance_employee)}</span></td></tr>
           <tr><td><b>Lương ngoài giờ:</b> {money(i.overtime_pay)}</td><td><b>Thuế TNCN</b><span>{money(i.personal_income_tax)}</span></td></tr>
           <tr><td><b>Thưởng / thu nhập khác:</b> {money((Number(i.bonus) || 0) + (Number(i.other_income) || 0))}</td><td><b>Khấu trừ khác</b><span>{money(i.other_deduction)}</span></td></tr>
+          {Array.from({ length: extraRowCount }, (_, idx) => {
+            const left = extraLeft[idx];
+            const right = extraRight[idx];
+            return (
+              <tr key={`extra-${idx}`}>
+                <td>{left ? <><b>{left.label}:</b> <span>{money(left.value)}</span></> : null}</td>
+                <td>{right ? <><b>{right.label}</b><span>{money(right.value)}</span></> : null}</td>
+              </tr>
+            );
+          })}
           <tr><td><b>Gross:</b><span>{money(i.gross_salary)}</span></td><td><b>Tổng khấu trừ:</b><span>{money(totalDeduction)}</span></td></tr>
-          <tr className="payslip-net"><td colSpan="2"><b>Thực lĩnh</b><strong>{money(i.net_salary)}</strong></td></tr>
+          <tr className="payslip-net"><td colSpan="2"><b>Thực lĩnh</b><strong>{money(displayNet)}</strong></td></tr>
         </tbody>
       </table>
       <div className="payslip-foot">
         <span>Phiếu lương được xuất từ hệ thống HRM T&amp;H 79.</span>
-        <span>Ngày xuất: {new Date().toLocaleDateString('vi-VN')}</span>
+        <span>Ngày xuất: {fmtDate(new Date())}</span>
       </div>
     </div>
   );
 });
-
-function dateVN(v) {
-  if (!v) return '—';
-  const d = new Date(v);
-  return Number.isNaN(d.getTime()) ? '—' : d.toLocaleDateString('vi-VN');
-}

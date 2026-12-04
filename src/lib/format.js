@@ -1,5 +1,12 @@
-export const fmtDate=v=>v?new Intl.DateTimeFormat('vi-VN',{day:'2-digit',month:'2-digit',year:'numeric'}).format(new Date(v)):'—';
-export const money=v=>new Intl.NumberFormat('vi-VN',{style:'currency',currency:'VND',maximumFractionDigits:0}).format(Number(v||0));
+const DATE_FMT = new Intl.DateTimeFormat('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' });
+const MONEY_FMT = new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND', maximumFractionDigits: 0 });
+
+export const fmtDate = v => {
+  if (!v) return '—';
+  const d = new Date(v);
+  return Number.isNaN(d.getTime()) ? '—' : DATE_FMT.format(d);
+};
+export const money = v => MONEY_FMT.format(Number(v || 0));
 export const initials=name=>String(name||'?').trim().split(/\s+/).slice(-2).map(x=>Array.from(x)[0]||'').join('').toUpperCase();
 const STATUS_LABELS={
   active:'Chính thức',
@@ -25,6 +32,8 @@ const STATUS_LABELS={
   locked:'Đã khóa',
   disabled:'Đã tắt',
   draft:'Nháp',
+  attendance_locked:'Đã chốt công',
+  calculated:'Đã tính lương',
   open:'Đang mở',
   closed:'Đã đóng',
   paid:'Đã chi trả',
