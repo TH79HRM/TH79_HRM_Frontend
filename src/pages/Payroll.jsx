@@ -9,6 +9,7 @@ import {
 import {api,apiUrl} from '../lib/api';
 import {Loading,PageHeader,Modal,Empty,Toast} from '../components/ui';
 import PayslipModal from '../components/PayslipModal';
+import MoneyInput from '../components/MoneyInput';
 import {fmtDate,initials,money} from '../lib/format';
 import {useAuth} from '../hooks/useAuth';
 import {isValidNumber} from '../lib/validation';
@@ -1376,6 +1377,7 @@ export default function Payroll(){
       isDraft={isDraft}
       isLocked={isLocked}
       canManage={canManage}
+      prorateAllowances={settingsSnapshot.prorate_allowances!==false}
       busy={busy}
       onClose={()=>setDrawerItemId(null)}
       onSave={async patch=>{
@@ -1546,6 +1548,7 @@ function PayrollRow({item,selected,onToggleSelect,showCols,canEdit,isLocked,busy
               disabled={isLocked||busy}
               title={isLocked?'Kỳ lương đang khóa chỉnh sửa':'Nhập ngày công thực tế (bước 0,25), tự lưu khi rời ô'}
               value={item.actual_work_days??0}
+              onWheel={ev=>ev.currentTarget.blur()}
               onChange={ev=>num('actual_work_days',ev.target.value)}
               onBlur={ev=>commit('actual_work_days',ev.target.value)}
             />
@@ -1615,7 +1618,7 @@ function PayrollMobileCard({item,isDraft,selected,onToggleSelect,onOpenDetail,on
   </article>;
 }
 
-function PayrollDetailDrawer({item,isDraft,isLocked,canManage,busy,onClose,onSave,onUndo,onRestoreAuto,onOpenPayslip,onResolveDispute}){
+function PayrollDetailDrawer({item,isDraft,isLocked,canManage,prorateAllowances=true,busy,onClose,onSave,onUndo,onRestoreAuto,onOpenPayslip,onResolveDispute}){
   const e=item.employee||{};
   const [resolutionNote,setResolutionNote]=useState('');
   const [resolving,setResolving]=useState(false);
@@ -1711,6 +1714,7 @@ function PayrollDetailDrawer({item,isDraft,isLocked,canManage,busy,onClose,onSav
           item={item}
           isDraft={isDraft}
           isLocked={!canManage||isLocked}
+          prorateAllowances={prorateAllowances}
           compact
           onCancel={onClose}
           done={async patch=>{await onSave(patch);}}
@@ -1764,45 +1768,7 @@ function manualDeductionFields(item){
   return item.manual_deductions?STATUTORY_DEDUCTION_FIELDS:[];
 }
 
-function FormattedMoneyInput({value,onChange,onNegative,onBlur,...props}){
-  const handleChange=e=>{
-    const raw=e.target.value;
-    if(/[-−]/.test(raw)){onNegative?.();return}
-    const caret=e.target.selectionStart??raw.length;
-    const digitsBefore=raw.slice(0,caret).replace(/\D/g,'').length;
-    const digits=raw.replace(/\D/g,'').replace(/^0+(?=\d)/,'');
-    onChange(digits?Number(digits):'');
-    const formatted=formatMoneyDigits(digits);
-    requestAnimationFrame(()=>{
-      if(document.activeElement!==e.target)return;
-      let seen=0,pos=0;
-      for(let index=0;index<formatted.length;index++){
-        if(/\d/.test(formatted[index]))seen++;
-        if(seen===digitsBefore){pos=index+1;break}
-      }
-      e.target.setSelectionRange(pos,pos);
-    });
-  };
-  return <span className="payroll-currency-entry">
-    <input
-      {...props}
-      type="text"
-      inputMode="numeric"
-      autoComplete="off"
-      value={formatMoneyDigits(value)}
-      onChange={handleChange}
-      onBlur={onBlur}
-    />
-    <span aria-hidden="true">₫</span>
-  </span>;
-}
-
-function formatMoneyDigits(value){
-  const digits=String(value??'').replace(/\D/g,'').replace(/^0+(?=\d)/,'');
-  return digits.replace(/\B(?=(\d{3})+(?!\d))/g,'.');
-}
-
-function PayrollItemForm({item,isDraft,isLocked,compact=false,done,onCancel}){
+function PayrollItemForm({item,isDraft,isLocked,prorateAllowances=true,compact=false,done,onCancel}){
   const [f,setF]=useState({
     actual_work_days:item.actual_work_days??0,
     allowance_total:item.allowance_total??0,
@@ -1825,7 +1791,8 @@ function PayrollItemForm({item,isDraft,isLocked,compact=false,done,onCancel}){
   const standardDays=Math.max(1,Number(item.standard_work_days)||26);
   const actualDays=Math.max(0,Number(f.actual_work_days)||0);
   const salaryByDays=Math.round((Number(item.applied_salary)||0)*Math.min(actualDays,standardDays*2)/standardDays);
-  const effectiveAllowance=actualDays<=0?0:(Number(f.allowance_total)||0);
+  const rawAllowance=Number(f.allowance_total)||0;
+  const effectiveAllowance=actualDays<=0?0:(prorateAllowances?Math.round(rawAllowance*Math.min(1,actualDays/standardDays)):rawAllowance);
   const previewGross=salaryByDays+effectiveAllowance+(Number(f.overtime_pay)||0)+(Number(f.bonus)||0)+(Number(f.other_income)||0);
   const previewDeduction=ALL_DEDUCTION_FIELDS.reduce((sum,key)=>sum+(Number(f[key])||0),0);
   const previewNet=Math.max(0,previewGross-previewDeduction);
@@ -1854,7 +1821,7 @@ function PayrollItemForm({item,isDraft,isLocked,compact=false,done,onCancel}){
     }
     const workDays=Number(f.actual_work_days);
     if(Math.abs(workDays*4-Math.round(workDays*4))>1e-6||workDays>standardDays*2){setError('Ngày công phải theo bước 0,25 và không vượt quá 2 lần công chuẩn.');return}
-    if(Number(f.overtime_hours)*2%1!==0){setError('Giờ OT phải theo bước 0,5 giờ.');return}
+    if(Math.abs(Number(f.overtime_hours)*4-Math.round(Number(f.overtime_hours)*4))>1e-6){setError('Giờ OT phải theo bước 0,25 giờ.');return}
     if(!isValidNumber(f.tax_dependents,{min:0,max:100,integer:true})){setError('Số người phụ thuộc phải là số nguyên từ 0 đến 100.');return}
 
     const gross=Math.max(0,previewGross);
@@ -1911,16 +1878,16 @@ function PayrollItemForm({item,isDraft,isLocked,compact=false,done,onCancel}){
       <section className="pe-section">
         <div className="pe-section-head">
           <h4>Công &amp; Thu nhập</h4>
-          <small>Lương theo công: {money(salaryByDays)} · Mức: {money(item.applied_salary)}</small>
+          <small>Lương theo công: {money(salaryByDays)} · Phụ cấp tính lương: {money(effectiveAllowance)}{rawAllowance>0&&effectiveAllowance!==rawAllowance?` (từ ${money(rawAllowance)} × ${actualDays}/${standardDays})`:''}</small>
         </div>
         <div className="pe-fields-grid">
-          <label>Ngày công thực tế<input type="number" min="0" step="0.25" disabled={isLocked} value={f.actual_work_days} onChange={e=>set('actual_work_days',e.target.value)}/></label>
-          <label>Phụ cấp kỳ này<FormattedMoneyInput disabled={isLocked} value={f.allowance_total} onChange={v=>set('allowance_total',v)} onNegative={()=>setError('Không cho phép số âm.')}/></label>
-          <label>Số người phụ thuộc<input type="number" min="0" step="1" disabled={isLocked} value={f.tax_dependents} onChange={e=>set('tax_dependents',e.target.value)}/></label>
-          <label>Giờ tăng ca (OT)<input type="number" min="0" step="0.5" disabled={isLocked} value={f.overtime_hours} onChange={e=>set('overtime_hours',e.target.value)}/></label>
-          <label>Tiền tăng ca (OT)<FormattedMoneyInput disabled={isLocked} value={f.overtime_pay} onChange={v=>set('overtime_pay',v)} onNegative={()=>setError('Không cho phép số âm.')}/></label>
-          <label>Thưởng<FormattedMoneyInput disabled={isLocked} value={f.bonus} onChange={v=>set('bonus',v)} onNegative={()=>setError('Không cho phép số âm.')}/></label>
-          <label>Thu nhập khác<FormattedMoneyInput disabled={isLocked} value={f.other_income} onChange={v=>set('other_income',v)} onNegative={()=>setError('Không cho phép số âm.')}/></label>
+          <label>Ngày công thực tế<input type="number" min="0" step="0.25" disabled={isLocked} value={f.actual_work_days} onWheel={e=>e.currentTarget.blur()} onChange={e=>set('actual_work_days',e.target.value)}/></label>
+          <label>Phụ cấp kỳ này<MoneyInput suffix="₫" emptyValue={0} disabled={isLocked} value={f.allowance_total} onChange={v=>set('allowance_total',v)} onNegative={()=>setError('Không cho phép số âm.')}/></label>
+          <label>Số người phụ thuộc<input type="number" min="0" step="1" disabled={isLocked} value={f.tax_dependents} onWheel={e=>e.currentTarget.blur()} onChange={e=>set('tax_dependents',e.target.value)}/></label>
+          <label>Giờ tăng ca (OT)<input type="number" min="0" step="0.25" disabled={isLocked} value={f.overtime_hours} onWheel={e=>e.currentTarget.blur()} onChange={e=>set('overtime_hours',e.target.value)}/></label>
+          <label>Tiền tăng ca (OT)<MoneyInput suffix="₫" emptyValue={0} disabled={isLocked} value={f.overtime_pay} onChange={v=>set('overtime_pay',v)} onNegative={()=>setError('Không cho phép số âm.')}/></label>
+          <label>Thưởng<MoneyInput suffix="₫" emptyValue={0} disabled={isLocked} value={f.bonus} onChange={v=>set('bonus',v)} onNegative={()=>setError('Không cho phép số âm.')}/></label>
+          <label>Thu nhập khác<MoneyInput suffix="₫" emptyValue={0} disabled={isLocked} value={f.other_income} onChange={v=>set('other_income',v)} onNegative={()=>setError('Không cho phép số âm.')}/></label>
         </div>
       </section>
 
@@ -1930,13 +1897,13 @@ function PayrollItemForm({item,isDraft,isLocked,compact=false,done,onCancel}){
           <small>Chỉ khóa thủ công BH/TNCN khi bạn thay đổi giá trị · BH DN: {money(getEmployerInsuranceTotal(item))}</small>
         </div>
         <div className="pe-fields-grid">
-          <label>BHXH<FormattedMoneyInput disabled={isLocked} value={f.social_insurance_employee} onChange={v=>setDeduction('social_insurance_employee',v)} onNegative={()=>setError('Không cho phép số âm.')}/></label>
-          <label>BHYT<FormattedMoneyInput disabled={isLocked} value={f.health_insurance_employee} onChange={v=>setDeduction('health_insurance_employee',v)} onNegative={()=>setError('Không cho phép số âm.')}/></label>
-          <label>BHTN<FormattedMoneyInput disabled={isLocked} value={f.unemployment_insurance_employee} onChange={v=>setDeduction('unemployment_insurance_employee',v)} onNegative={()=>setError('Không cho phép số âm.')}/></label>
-          <label>Thuế TNCN<FormattedMoneyInput disabled={isLocked} value={f.personal_income_tax} onChange={v=>setDeduction('personal_income_tax',v)} onNegative={()=>setError('Không cho phép số âm.')}/></label>
-          <label>Tạm ứng<FormattedMoneyInput disabled={isLocked} value={f.advance_deduction} onChange={v=>setDeduction('advance_deduction',v)} onNegative={()=>setError('Không cho phép số âm.')}/></label>
-          <label>Phạt đi muộn<FormattedMoneyInput disabled={isLocked} value={f.late_penalty} onChange={v=>setDeduction('late_penalty',v)} onNegative={()=>setError('Không cho phép số âm.')}/></label>
-          <label>Khấu trừ khác<FormattedMoneyInput disabled={isLocked} value={f.other_deduction} onChange={v=>setDeduction('other_deduction',v)} onNegative={()=>setError('Không cho phép số âm.')}/></label>
+          <label>BHXH<MoneyInput suffix="₫" emptyValue={0} disabled={isLocked} value={f.social_insurance_employee} onChange={v=>setDeduction('social_insurance_employee',v)} onNegative={()=>setError('Không cho phép số âm.')}/></label>
+          <label>BHYT<MoneyInput suffix="₫" emptyValue={0} disabled={isLocked} value={f.health_insurance_employee} onChange={v=>setDeduction('health_insurance_employee',v)} onNegative={()=>setError('Không cho phép số âm.')}/></label>
+          <label>BHTN<MoneyInput suffix="₫" emptyValue={0} disabled={isLocked} value={f.unemployment_insurance_employee} onChange={v=>setDeduction('unemployment_insurance_employee',v)} onNegative={()=>setError('Không cho phép số âm.')}/></label>
+          <label>Thuế TNCN<MoneyInput suffix="₫" emptyValue={0} disabled={isLocked} value={f.personal_income_tax} onChange={v=>setDeduction('personal_income_tax',v)} onNegative={()=>setError('Không cho phép số âm.')}/></label>
+          <label>Tạm ứng<MoneyInput suffix="₫" emptyValue={0} disabled={isLocked} value={f.advance_deduction} onChange={v=>setDeduction('advance_deduction',v)} onNegative={()=>setError('Không cho phép số âm.')}/></label>
+          <label>Phạt đi muộn<MoneyInput suffix="₫" emptyValue={0} disabled={isLocked} value={f.late_penalty} onChange={v=>setDeduction('late_penalty',v)} onNegative={()=>setError('Không cho phép số âm.')}/></label>
+          <label>Khấu trừ khác<MoneyInput suffix="₫" emptyValue={0} disabled={isLocked} value={f.other_deduction} onChange={v=>setDeduction('other_deduction',v)} onNegative={()=>setError('Không cho phép số âm.')}/></label>
         </div>
       </section>
     </div>
@@ -2221,18 +2188,18 @@ function SettingsForm({initial,periodVersion,versions,canEdit,done,onCancel}){
       <div className="two-col">
         <label>
           Trần BHXH / BHYT (₫)
-          <input type="number" min="0" step="100000" value={f.si_bhxh_bhyt_cap} disabled={!canEdit} onChange={e=>set('si_bhxh_bhyt_cap',e.target.value)}/>
+          <MoneyInput suffix="₫" emptyValue={0} value={f.si_bhxh_bhyt_cap} disabled={!canEdit} onChange={v=>set('si_bhxh_bhyt_cap',v)} onNegative={()=>setError('Không cho phép số âm.')}/>
           <small style={{color:'var(--muted)',fontSize:11.5}}>46.800.000 ₫ (H1/2026) · 50.600.000 ₫ từ 01/07/2026</small>
         </label>
         <label>
           Trần BHTN (₫ · 20 × LTT vùng)
-          <input type="number" min="0" step="100000" value={f.si_bhtn_cap} disabled={!canEdit} onChange={e=>set('si_bhtn_cap',e.target.value)}/>
+          <MoneyInput suffix="₫" emptyValue={0} value={f.si_bhtn_cap} disabled={!canEdit} onChange={v=>set('si_bhtn_cap',v)} onNegative={()=>setError('Không cho phép số âm.')}/>
           <small style={{color:'var(--muted)',fontSize:11.5}}>Sàn đóng BHXH vùng hiện chọn: {money(f.si_floor)}</small>
         </label>
       </div>
       <div className="two-col">
-        <label>Giảm trừ bản thân (₫)<input type="number" min="0" step="100000" value={f.personal_deduction} disabled={!canEdit} onChange={e=>set('personal_deduction',e.target.value)}/></label>
-        <label>Giảm trừ / người phụ thuộc (₫)<input type="number" min="0" step="100000" value={f.dependent_deduction} disabled={!canEdit} onChange={e=>set('dependent_deduction',e.target.value)}/></label>
+        <label>Giảm trừ bản thân (₫)<MoneyInput suffix="₫" emptyValue={0} value={f.personal_deduction} disabled={!canEdit} onChange={v=>set('personal_deduction',v)} onNegative={()=>setError('Không cho phép số âm.')}/></label>
+        <label>Giảm trừ / người phụ thuộc (₫)<MoneyInput suffix="₫" emptyValue={0} value={f.dependent_deduction} disabled={!canEdit} onChange={v=>set('dependent_deduction',v)} onNegative={()=>setError('Không cho phép số âm.')}/></label>
       </div>
     </div>
 
@@ -2262,7 +2229,7 @@ function SettingsForm({initial,periodVersion,versions,canEdit,done,onCancel}){
       <div className="pit-brackets">
         {(f.pit_brackets||[]).map((b,i)=><div key={i} className="pit-bracket-row">
           <span className="pit-tier">Bậc {i+1}</span>
-          <label>Đến (₫/tháng)<input type="number" disabled={!canEdit||i===f.pit_brackets.length-1} placeholder={i===f.pit_brackets.length-1?'Không giới hạn':''} value={b.up_to??''} onChange={e=>setF(x=>({...x,pit_brackets:x.pit_brackets.map((v,j)=>j===i?{...v,up_to:e.target.value}:v)}))}/></label>
+          <label>Đến (₫/tháng)<MoneyInput suffix="₫" emptyValue="" disabled={!canEdit||i===f.pit_brackets.length-1} placeholder={i===f.pit_brackets.length-1?'Không giới hạn':''} value={b.up_to??''} onChange={val=>setF(x=>({...x,pit_brackets:x.pit_brackets.map((v,j)=>j===i?{...v,up_to:val}:v)}))}/></label>
           <label>Thuế suất (%)<input type="number" min="0" step="1" value={b.rate} disabled={!canEdit} onChange={e=>setF(x=>({...x,pit_brackets:x.pit_brackets.map((v,j)=>j===i?{...v,rate:e.target.value}:v)}))}/></label>
         </div>)}
       </div>

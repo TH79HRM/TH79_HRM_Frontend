@@ -2,6 +2,7 @@ import {useEffect,useMemo,useState} from 'react';
 import {Plus,Search,Save} from 'lucide-react';
 import {api} from '../lib/api';
 import {Loading,PageHeader,Badge,Modal,Empty} from '../components/ui';
+import MoneyInput from '../components/MoneyInput';
 import {fmtDate,money} from '../lib/format';import {useAuth} from '../hooks/useAuth';
 import {isValidDate,isValidNumber} from '../lib/validation';
 export default function Training(){
@@ -38,7 +39,7 @@ function TrainingForm({done}){
     <label>Tên khóa học <b>*</b><input required minLength="2" maxLength="160" value={f.course_name} onChange={e=>set('course_name',e.target.value)}/></label>
     <div className="two-col"><label>Mã khóa học<input maxLength="40" value={f.training_code} onChange={e=>set('training_code',e.target.value)}/></label><label>Đơn vị đào tạo<input maxLength="160" value={f.provider} onChange={e=>set('provider',e.target.value)}/></label></div>
     <div className="two-col"><label>Ngày bắt đầu<input type="date" value={f.start_date} onChange={e=>set('start_date',e.target.value)}/></label><label>Ngày kết thúc<input type="date" value={f.end_date} onChange={e=>set('end_date',e.target.value)}/></label></div>
-    <div className="two-col"><label>Chi phí<input type="number" min="0" max="1000000000000" step="1" value={f.cost} onChange={e=>set('cost',e.target.value)}/></label><label>Trạng thái<select value={f.status} onChange={e=>set('status',e.target.value)}><option value="planned">Kế hoạch</option><option value="ongoing">Đang diễn ra</option><option value="completed">Hoàn tất</option></select></label></div>
+    <div className="two-col"><label>Chi phí<MoneyInput suffix="₫" emptyValue={0} value={f.cost} onChange={v=>set('cost',v)} onNegative={()=>setError('Chi phí không được là số âm.')}/></label><label>Trạng thái<select value={f.status} onChange={e=>set('status',e.target.value)}><option value="planned">Kế hoạch</option><option value="ongoing">Đang diễn ra</option><option value="completed">Hoàn tất</option></select></label></div>
     <label>Ghi chú<textarea rows="4" maxLength="5000" value={f.description} onChange={e=>set('description',e.target.value)}/></label>
     <div className="modal-actions"><button type="button" className="btn" onClick={done} disabled={busy}>Hủy</button><button className="btn primary" disabled={busy}><Save size={16}/>{busy?'Đang lưu...':'Lưu khóa đào tạo'}</button></div>
   </form>;

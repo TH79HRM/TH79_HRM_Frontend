@@ -2,6 +2,7 @@ import {useEffect,useMemo,useState} from 'react';
 import {Search,FileSignature,Save} from 'lucide-react';
 import {api} from '../lib/api';
 import {Loading,PageHeader,Badge,Modal,Empty} from '../components/ui';
+import MoneyInput from '../components/MoneyInput';
 import {fmtDate,money} from '../lib/format';
 import {useAuth} from '../hooks/useAuth';
 import {isValidDate,isValidNumber} from '../lib/validation';
@@ -58,8 +59,8 @@ function ContractForm({types,done}){
     <label>Nhân viên <b>*</b><select required value={f.employee_id} onChange={e=>set('employee_id',e.target.value)}><option value="">-- Chọn nhân viên --</option>{emps.map(x=><option key={x.id??x._id} value={x.id??x._id}>{x.employee_code} · {x.full_name}</option>)}</select></label>
     <div className="two-col"><label>Loại hợp đồng <b>*</b><select required value={f.contract_type_id} onChange={e=>set('contract_type_id',e.target.value)}><option value="">-- Chọn loại --</option>{types.map(x=><option value={x.id} key={x.id??x._id}>{x.contract_type_name}</option>)}</select></label><label>Số hợp đồng<input value={f.contract_no} onChange={e=>set('contract_no',e.target.value)} placeholder="Ví dụ: HĐLĐ-001/2026"/></label></div>
     <div className="two-col"><label>Ngày ký<input type="date" value={f.signed_date} onChange={e=>set('signed_date',e.target.value)}/></label><label>Ngày bắt đầu <b>*</b><input required type="date" value={f.start_date} onChange={e=>set('start_date',e.target.value)}/></label></div>
-    <div className="two-col"><label>Ngày kết thúc<input type="date" value={f.end_date} onChange={e=>set('end_date',e.target.value)}/></label><label>Lương cơ bản<input type="number" min="0" value={f.base_salary} onChange={e=>set('base_salary',e.target.value)}/></label></div>
-    <div className="two-col"><label>Phụ cấp<input type="number" min="0" value={f.allowance_amount} onChange={e=>set('allowance_amount',e.target.value)}/></label><label>Trạng thái<select value={f.status} onChange={e=>set('status',e.target.value)}><option value="draft">Nháp</option><option value="active">Hiệu lực</option><option value="expired">Hết hạn</option><option value="terminated">Chấm dứt</option></select></label></div>
+    <div className="two-col"><label>Ngày kết thúc<input type="date" value={f.end_date} onChange={e=>set('end_date',e.target.value)}/></label><label>Lương cơ bản<MoneyInput suffix="₫" emptyValue={0} value={f.base_salary} onChange={v=>set('base_salary',v)} onNegative={()=>setError('Lương cơ bản không được là số âm.')}/></label></div>
+    <div className="two-col"><label>Phụ cấp<MoneyInput suffix="₫" emptyValue={0} value={f.allowance_amount} onChange={v=>set('allowance_amount',v)} onNegative={()=>setError('Phụ cấp không được là số âm.')}/></label><label>Trạng thái<select value={f.status} onChange={e=>set('status',e.target.value)}><option value="draft">Nháp</option><option value="active">Hiệu lực</option><option value="expired">Hết hạn</option><option value="terminated">Chấm dứt</option></select></label></div>
     <label>Ghi chú<textarea rows="3" value={f.note} onChange={e=>set('note',e.target.value)}/></label>
     <div className="modal-actions"><button type="button" className="btn" onClick={done} disabled={busy}>Hủy</button><button className="btn primary" disabled={busy}><Save size={16}/> {busy?'Đang lưu...':'Lưu hợp đồng'}</button></div>
   </form>;

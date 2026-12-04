@@ -1,8 +1,9 @@
-import {useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
+import {useEffect,useMemo,useState} from 'react';
 import {useNavigate,useParams} from 'react-router-dom';
 import {ArrowLeft,ChevronDown,ChevronRight,FileText,SquarePen,UploadCloud} from 'lucide-react';
 import {api} from '../lib/api';
 import {Loading,Toast} from '../components/ui';
+import MoneyInput from '../components/MoneyInput';
 import {entityId,entityKey,employeeRouteId} from '../lib/format';
 import {useAuth} from '../hooks/useAuth';
 import {isValidDate,isValidEmail,isValidNumber,isValidPhone} from '../lib/validation';
@@ -296,7 +297,7 @@ export default function EmployeeForm(){
               </div>
             </FormRow>
             <FormRow label="Số người phụ thuộc:">
-              <input type="number" min="0" step="1" value={form.tax_dependents||0} onChange={e=>set('tax_dependents',e.target.value)}/>
+              <input type="number" min="0" step="1" value={form.tax_dependents??0} onWheel={e=>e.currentTarget.blur()} onChange={e=>set('tax_dependents',e.target.value)}/>
             </FormRow>
           </div>}
         </div>
@@ -330,30 +331,30 @@ export default function EmployeeForm(){
         <div className="emp-hform">
           <FormRow label="Lương chính thức / Thử việc:">
             <div className="emp-hrow-pair">
-              <MoneyInput value={form.base_salary} onChange={v=>set('base_salary',v)} placeholder="Lương chính thức"/>
-              <MoneyInput value={form.probation_salary} onChange={v=>set('probation_salary',v)} placeholder="Lương thử việc"/>
+              <MoneyInput allowNegativePreview value={form.base_salary} onChange={v=>set('base_salary',v)} placeholder="Lương chính thức"/>
+              <MoneyInput allowNegativePreview value={form.probation_salary} onChange={v=>set('probation_salary',v)} placeholder="Lương thử việc"/>
             </div>
           </FormRow>
           <FormRow label="Lương đóng BH / Hiệu lực từ:">
             <div className="emp-hrow-pair">
-              <MoneyInput value={form.insurance_salary} onChange={v=>set('insurance_salary',v)} placeholder="Lương đóng bảo hiểm"/>
+              <MoneyInput allowNegativePreview value={form.insurance_salary} onChange={v=>set('insurance_salary',v)} placeholder="Lương đóng bảo hiểm"/>
               <input type="date" value={form.salary_effective_from||form.join_date||''} onChange={e=>set('salary_effective_from',e.target.value)}/>
             </div>
           </FormRow>
           <FormRow label="Phụ cấp ăn trưa / Xăng xe:">
             <div className="emp-hrow-pair">
-              <MoneyInput value={form.lunch_allowance} onChange={v=>set('lunch_allowance',v)} placeholder="Ăn trưa"/>
-              <MoneyInput value={form.fuel_allowance} onChange={v=>set('fuel_allowance',v)} placeholder="Xăng xe"/>
+              <MoneyInput allowNegativePreview value={form.lunch_allowance} onChange={v=>set('lunch_allowance',v)} placeholder="Ăn trưa"/>
+              <MoneyInput allowNegativePreview value={form.fuel_allowance} onChange={v=>set('fuel_allowance',v)} placeholder="Xăng xe"/>
             </div>
           </FormRow>
           <FormRow label="Phụ cấp ĐT / Chuyên cần:">
             <div className="emp-hrow-pair">
-              <MoneyInput value={form.phone_allowance} onChange={v=>set('phone_allowance',v)} placeholder="Điện thoại"/>
-              <MoneyInput value={form.attendance_allowance} onChange={v=>set('attendance_allowance',v)} placeholder="Chuyên cần"/>
+              <MoneyInput allowNegativePreview value={form.phone_allowance} onChange={v=>set('phone_allowance',v)} placeholder="Điện thoại"/>
+              <MoneyInput allowNegativePreview value={form.attendance_allowance} onChange={v=>set('attendance_allowance',v)} placeholder="Chuyên cần"/>
             </div>
           </FormRow>
           <FormRow label="Phụ cấp khác:">
-            <MoneyInput value={form.other_allowance} onChange={v=>set('other_allowance',v)} placeholder="Phụ cấp khác"/>
+            <MoneyInput allowNegativePreview value={form.other_allowance} onChange={v=>set('other_allowance',v)} placeholder="Phụ cấp khác"/>
           </FormRow>
         </div>
       </div>}
@@ -371,87 +372,6 @@ function FormRow({label,required,children}){
     <div className="emp-hlabel">{required&&<span className="emp-req-star">*</span>}{label}</div>
     <div className="emp-hfield">{children}</div>
   </div>;
-}
-function moneyDigits(value){
-  return String(value??'').replace(/\D/g,'').replace(/^0+(?=\d)/,'');
-}
-function formatGroupedMoney(value){
-  const raw=String(value??'').trim();
-  const neg=/^[−-]/.test(raw);
-  const digits=moneyDigits(raw);
-  if(!digits||Number(digits)===0)return neg?'-':'';
-  const grouped=digits.replace(/\B(?=(\d{3})+(?!\d))/g,'.');
-  return neg?`-${grouped}`:grouped;
-}
-function MoneyInput({value,onChange,placeholder='0'}){
-  const inputRef=useRef(null);
-  const caretDigits=useRef(null);
-  const [focused,setFocused]=useState(false);
-  const [display,setDisplay]=useState(()=>formatGroupedMoney(value));
-  const lastValue=useRef(value);
-  useEffect(()=>{
-    if(Object.is(value,lastValue.current))return;
-    lastValue.current=value;
-    const raw=String(value??'').trim();
-    const neg=/^[−-]/.test(raw);
-    setDisplay(focused?(neg?`-${moneyDigits(raw)}`:(Number(value)?moneyDigits(value):'')):formatGroupedMoney(value));
-  },[value,focused]);
-  useLayoutEffect(()=>{
-    if(caretDigits.current===null)return;
-    const input=inputRef.current;
-    if(input&&document.activeElement===input){
-      const position=positionAfterDigits(input.value,caretDigits.current);
-      input.setSelectionRange(position,position);
-    }
-    caretDigits.current=null;
-  });
-  const change=e=>{
-    const el=e.target;
-    const raw=el.value;
-    const neg=/^[−-]/.test(raw.trim());
-    const digits=moneyDigits(raw);
-    const next=neg?(digits?`-${digits}`:'-'):(digits&&Number(digits)?Number(digits):'');
-    lastValue.current=next;
-    setDisplay(neg?`-${digits}`:digits);
-    onChange(next);
-  };
-  const isNeg=/^[−-]/.test(String(display||'').trim());
-  return <div className="money-input-wrap" style={{display:'flex',flexDirection:'column',gap:4,width:'100%'}}>
-    <input
-      ref={inputRef}
-      type="text"
-      inputMode="numeric"
-      autoComplete="off"
-      aria-invalid={isNeg}
-      value={display}
-      onChange={change}
-      onFocus={e=>{
-        const raw=e.currentTarget.value;
-        const caret=e.currentTarget.selectionStart??raw.length;
-        caretDigits.current=raw.slice(0,caret).replace(/\D/g,'').length;
-        lastValue.current=value;
-        setFocused(true);
-        const valRaw=String(value??'').trim();
-        const neg=/^[−-]/.test(valRaw);
-        setDisplay(neg?`-${moneyDigits(valRaw)}`:(Number(value)?moneyDigits(value):''));
-      }}
-      onBlur={()=>{
-        setFocused(false);
-        setDisplay(formatGroupedMoney(value));
-      }}
-      placeholder={placeholder}
-    />
-    {isNeg&&<small role="alert" style={{color:'var(--red,#d74358)',fontSize:11,fontWeight:600}}>Không được nhập số âm.</small>}
-  </div>;
-}
-function positionAfterDigits(value,digitCount){
-  if(digitCount<=0)return 0;
-  let seen=0;
-  for(let index=0;index<value.length;index++){
-    if(/\d/.test(value[index]))seen++;
-    if(seen===digitCount)return index+1;
-  }
-  return value.length;
 }
 function normalize(e){const o={...e};for(const k of ['date_of_birth','join_date','probation_end_date'])if(o[k])o[k]=String(o[k]).slice(0,10);return o}
 function normalizeSalary(s){const o={...s};if(o.effective_from)o.salary_effective_from=String(o.effective_from).slice(0,10);delete o.effective_from;return o}
