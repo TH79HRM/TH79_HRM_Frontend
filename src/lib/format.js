@@ -81,3 +81,10 @@ export function foldVietnamese(value){
     .toLowerCase()
     .trim();
 }
+
+export function resolveAccountTypeLabel(user={},roles=[]){
+  if(Number(user?.is_super_admin)===1||user?.is_super_admin===true||user?.isSuperAdmin)return 'Super Admin';
+  const roleList=Array.isArray(roles)&&roles.length?roles:(Array.isArray(user?.roles)?user.roles:[]);
+  const isAdminRole=roleList.some(r=>/admin|quản trị|system/i.test(`${r?.role_code||''} ${r?.role_name||''}`));
+  return isAdminRole?'Admin':'Nhân viên';
+}

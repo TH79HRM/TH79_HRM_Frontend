@@ -1,12 +1,28 @@
 import {useEffect,useMemo,useState} from 'react';
 import {
   Building2,Users,ShieldCheck,History,Plus,ArrowUpRight,Edit3,Trash2,
-  Search,UserRound,AlertTriangle,Save,KeyRound,X,UploadCloud,Download,Copy,CheckCircle2
+  Search,UserRound,AlertTriangle,Save,KeyRound,X,UploadCloud,Download,Copy,CheckCircle2,
+  Eye,EyeOff,RefreshCw
 } from 'lucide-react';
 import {api} from '../lib/api';
 import {Empty,Loading,PageHeader,Modal} from '../components/ui';
+import {resolveAccountTypeLabel} from '../lib/format';
 import {useAuth} from '../hooks/useAuth';
 import {useNavigate,useSearchParams} from 'react-router-dom';
+
+function generateClientInitialPassword(length=12){
+  const charset='ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789@#';
+  const upper='ABCDEFGHJKLMNPQRSTUVWXYZ',lower='abcdefghijkmnpqrstuvwxyz',digits='23456789';
+  const buf=new Uint32Array(length+4);
+  if(window.crypto?.getRandomValues)window.crypto.getRandomValues(buf);
+  else for(let i=0;i<buf.length;i++)buf[i]=Math.floor(Math.random()*1e9);
+  const chars=[];
+  for(let i=0;i<length;i++)chars.push(charset[buf[i]%charset.length]);
+  chars[0]=upper[buf[length]%upper.length];
+  chars[1]=lower[buf[length+1]%lower.length];
+  chars[2]=digits[buf[length+2]%digits.length];
+  return chars.join('');
+}
 
 export default function System(){
   const {has,user}=useAuth();
@@ -87,10 +103,11 @@ export default function System(){
     {tab==='users'&&users&&<UsersTable data={users} canManage={has('user.manage')} currentUser={user} open={setOpen}/>} 
     {tab==='roles'&&roles&&<RolesTable data={roles} canManage={has('role.manage')} open={setOpen}/>} 
 
-    <Modal open={Boolean(open)} onClose={()=>setOpen(null)} title={open?.title||''} wide={['user','user-import','bulk-result','reset-password','reset-result'].includes(open?.kind)}>
+    <Modal open={Boolean(open)} onClose={()=>setOpen(null)} title={open?.title||''} wide={['user','user-created','user-import','bulk-result','reset-password','reset-result'].includes(open?.kind)}>
       {open?.kind==='org'&&<OrgForm type={open.type} initial={open.item||null} done={()=>done(open.item?'Đã cập nhật cơ cấu tổ chức.':'Đã thêm mới cơ cấu tổ chức.')}/>} 
       {open?.kind==='delete-org'&&<DeleteOrgConfirm type={open.type} item={open.item} label={open.label} done={()=>done(`Đã xóa ${open.label.toLowerCase()} thành công.`)} cancel={()=>setOpen(null)}/>} 
-      {open?.kind==='user'&&<UserForm roles={roles?.roles||[]} initial={open.user||null} done={done}/>} 
+      {open?.kind==='user'&&<UserForm roles={roles?.roles||[]} initial={open.user||null} canSetSuperAdmin={Boolean(user?.isSuperAdmin||Number(user?.is_super_admin)===1)} onCreated={created=>{load();setOpen({kind:'user-created',title:'Tài khoản đã được tạo',credentials:[created]})}} done={done}/>} 
+      {open?.kind==='user-created'&&<TemporaryCredentials credentials={open.credentials||[]} close={()=>setOpen(null)}/>}
       {open?.kind==='user-import'&&<UserBulkImportForm onComplete={created=>{load();setOpen({kind:'bulk-result',title:'Tài khoản đã được tạo',credentials:created})}}/>}
       {open?.kind==='bulk-result'&&<TemporaryCredentials credentials={open.credentials||[]} close={()=>setOpen(null)}/>}
       {open?.kind==='reset-password'&&<ResetUserPasswordForm user={open.user} onComplete={credential=>{load();setOpen({kind:'reset-result',title:'Đã đặt lại mật khẩu',credentials:[credential]})}}/>}
@@ -113,11 +130,14 @@ function SystemOverview({users,activity,onUsers,onActivity}){
       <div className="table-wrap" style={{flex:1,maxHeight:440,overflowY:'auto',overflowX:'auto'}}>
         {recentUsers.length?<table className="recent-accounts-table" style={{minWidth:0,width:'100%'}}>
           <thead><tr><th>Tài khoản</th><th>Nhân viên</th><th>Đăng nhập gần nhất</th></tr></thead>
-          <tbody>{recentUsers.map((u,i)=><tr key={u.manage_id??u.id??u.username??i}>
-            <td><strong>{u.username}</strong><small className="block">{u.email}</small></td>
-            <td>{u.employee_name||'Không liên kết'}</td>
-            <td>{u.last_login_at?new Date(u.last_login_at).toLocaleString('vi-VN'):'—'}</td>
-          </tr>)}</tbody>
+          <tbody>{recentUsers.map((u,i)=>{
+            const accType=u.account_type||resolveAccountTypeLabel(u);
+            return <tr key={u.manage_id??u.id??u.username??i}>
+              <td><strong>{u.username}</strong> <span className={`badge ${accType==='Nhân viên'?'neutral':'info'}`} style={{fontSize:10.5}}>{accType}</span><small className="block">{u.email||'Chưa có email'}</small></td>
+              <td>{u.employee_name||'Không liên kết'}</td>
+              <td>{u.last_login_at?new Date(u.last_login_at).toLocaleString('vi-VN'):'—'}{u.must_change_password?<small className="block" style={{color:'#b45309'}}>Chưa đổi MK ban đầu</small>:null}</td>
+            </tr>;
+          })}</tbody>
         </table>:<div className="empty"><strong>Chưa có tài khoản</strong><span>Danh sách tài khoản đăng nhập sẽ hiển thị tại đây.</span></div>}
       </div>
     </section>
@@ -171,11 +191,12 @@ function UsersTable({data,canManage,currentUser,open}){
     <div className="table-wrap"><table className="system-users-table"><thead><tr><th>Tài khoản</th><th>Nhân viên</th><th>Vai trò</th><th>Đăng nhập gần nhất</th><th>Trạng thái</th>{canManage&&<th className="actions-col">Thao tác</th>}</tr></thead><tbody>{data.items.map((u,i)=>{
       const manageId=String(u.manage_id??u.id??u._id??'');
       const isSelf=Boolean((currentLegacyId&&String(u.id??'')===currentLegacyId)||(currentMongoId&&manageId===currentMongoId));
+      const accountType=u.account_type||resolveAccountTypeLabel(u);
       return <tr key={manageId||u.username||i}>
-        <td><div className="system-user-identity"><span><UserRound/></span><div><strong>{u.username}</strong><small>{u.email||'Chưa có email'}</small>{u.is_super_admin? <em>Super Admin</em>:null}</div></div></td>
+        <td><div className="system-user-identity"><span><UserRound/></span><div><div style={{display:'flex',alignItems:'center',gap:6,flexWrap:'wrap'}}><strong>{u.username}</strong><span className={`badge ${accountType==='Nhân viên'?'neutral':'info'}`} style={{fontSize:10.5}}>{accountType}</span></div><small>{u.email||'Chưa có email'}</small></div></div></td>
         <td>{u.employee_name||<span className="muted-text">Không liên kết</span>}</td>
         <td>{u.is_super_admin?'Toàn quyền hệ thống':u.roles?.map(r=>r.role_name).join(', ')||'—'}</td>
-        <td>{u.last_login_at?new Date(u.last_login_at).toLocaleString('vi-VN'):'—'}</td>
+        <td>{u.last_login_at?new Date(u.last_login_at).toLocaleString('vi-VN'):'—'}{u.must_change_password?<small className="block" style={{color:'#b45309',fontWeight:600}}>Chưa đổi MK ban đầu</small>:null}</td>
         <td><span className={`dot-status ${u.status}`}>{systemStatusLabel(u.status)}</span></td>
         {canManage&&<td><div className="row-actions">
           <button className="table-action edit" title="Sửa tài khoản" onClick={()=>open({kind:'user',title:`Chỉnh sửa tài khoản ${u.username}`,user:u})}><Edit3/></button>
@@ -244,13 +265,15 @@ function DeleteOrgConfirm({type,item,label,done,cancel}){
   </div>;
 }
 
-function UserForm({roles,initial,done}){
+function UserForm({roles,initial,canSetSuperAdmin=false,onCreated,done}){
   const edit=Boolean(initial);
   const initialRoles=useMemo(()=>initial?.roles?.map(r=>Number(r.id)).filter(Number.isFinite)||[],[initial]);
   const [f,setF]=useState({
-    username:initial?.username||'',email:initial?.email||'',password:'',employee_id:initial?.employee_id||'',
-    role_ids:initialRoles,status:initial?.status||'active'
+    username:initial?.username||'',email:initial?.email||'',password:initial?'':generateClientInitialPassword(),employee_id:initial?.employee_id||'',
+    role_ids:initialRoles,status:initial?.status||'active',is_super_admin:Boolean(Number(initial?.is_super_admin)===1)
   });
+  const [showPassword,setShowPassword]=useState(!edit);
+  const [copiedPwd,setCopiedPwd]=useState(false);
   const [employeeQuery,setEmployeeQuery]=useState(initial?.employee_name||'');
   const [employeeResults,setEmployeeResults]=useState([]);
   const [searching,setSearching]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState('');
@@ -277,6 +300,20 @@ function UserForm({roles,initial,done}){
     role_ids:x.role_ids.includes(roleId)?x.role_ids.filter(id=>id!==roleId):[...x.role_ids,roleId]
   }));
 
+  const selectedRoleObjs=useMemo(()=>roles.filter(r=>f.role_ids.includes(Number(r.id))),[roles,f.role_ids]);
+  const previewAccountType=resolveAccountTypeLabel({is_super_admin:f.is_super_admin?1:0},selectedRoleObjs);
+
+  const regeneratePassword=()=>{
+    setF(x=>({...x,password:generateClientInitialPassword()}));
+    setShowPassword(true);
+    setCopiedPwd(false);
+  };
+
+  const copyDraftPassword=async()=>{
+    if(!f.password)return;
+    try{await navigator.clipboard.writeText(f.password);setCopiedPwd(true);setTimeout(()=>setCopiedPwd(false),2000);}catch{}
+  };
+
   const submit=async e=>{
     e.preventDefault();setBusy(true);setError('');
     try{
@@ -287,9 +324,14 @@ function UserForm({roles,initial,done}){
         password:String(f.password||'').trim(),
         employee_id:f.employee_id||null
       };
+      if(!canSetSuperAdmin)delete payload.is_super_admin;
       if(edit&&!payload.password)delete payload.password;
       const target=initial?.manage_id??initial?.id??initial?._id;
-      await api(edit?`/system/users/${encodeURIComponent(target)}`:'/system/users',{method:edit?'PUT':'POST',body:JSON.stringify(payload)});
+      const res=await api(edit?`/system/users/${encodeURIComponent(target)}`:'/system/users',{method:edit?'PUT':'POST',body:JSON.stringify(payload)});
+      if(!edit&&res?.temporary_password&&onCreated){
+        onCreated(res);
+        return;
+      }
       done(edit?'Đã cập nhật tài khoản thành công.':'Đã tạo tài khoản mới thành công.');
     }catch(err){setError(err.message)}finally{setBusy(false)}
   };
@@ -302,10 +344,29 @@ function UserForm({roles,initial,done}){
       <label>Email<input type="email" maxLength="254" value={f.email} onChange={e=>setF({...f,email:e.target.value})} onBlur={e=>setF(x=>({...x,email:e.target.value.trim()}))} placeholder="email@congty.vn"/></label>
     </div>
     <div className="two-col">
-      {!edit&&<label>Mật khẩu ban đầu<div className="input-with-icon"><KeyRound/><input required minLength="8" maxLength="72" type="password" value={f.password} onChange={e=>setF({...f,password:e.target.value})} onBlur={e=>setF(x=>({...x,password:e.target.value.trim()}))} placeholder="Tối thiểu 8 ký tự" autoComplete="new-password"/></div><small className="field-help">Người dùng sẽ phải đổi mật khẩu ở lần đăng nhập đầu tiên.</small></label>}
+      {!edit&&<label>Mật khẩu ban đầu
+        <div style={{display:'flex',gap:6,alignItems:'center'}}>
+          <div className="input-with-icon" style={{flex:1}}><KeyRound/><input minLength="8" maxLength="72" type={showPassword?'text':'password'} value={f.password} onChange={e=>setF({...f,password:e.target.value})} onBlur={e=>setF(x=>({...x,password:e.target.value.trim()}))} placeholder="Tự động tạo hoặc nhập ≥ 8 ký tự" autoComplete="new-password"/></div>
+          <button type="button" className="icon-button small" title={showPassword?'Ẩn mật khẩu':'Hiện mật khẩu'} aria-label={showPassword?'Ẩn mật khẩu':'Hiện mật khẩu'} onClick={()=>setShowPassword(v=>!v)}>{showPassword?<EyeOff size={15}/>:<Eye size={15}/>}</button>
+          <button type="button" className="icon-button small" title="Tạo mật khẩu ngẫu nhiên mới" aria-label="Tạo mật khẩu ngẫu nhiên mới" onClick={regeneratePassword}><RefreshCw size={15}/></button>
+          <button type="button" className="icon-button small" title="Sao chép mật khẩu" aria-label="Sao chép mật khẩu" onClick={copyDraftPassword}>{copiedPwd?<CheckCircle2 size={15}/>:<Copy size={15}/>}</button>
+        </div>
+        <small className="field-help">Đã tạo sẵn mật khẩu ban đầu (có thể sửa hoặc bỏ trống để hệ thống tự sinh). Người dùng phải đổi ở lần đăng nhập đầu tiên.</small>
+      </label>}
       <label>Trạng thái<select value={f.status} onChange={e=>setF({...f,status:e.target.value})}><option value="active">Đang hoạt động</option><option value="inactive">Ngưng hoạt động</option><option value="locked">Khóa đăng nhập</option></select></label>
     </div>
-    <div className="user-role-field"><div className="role-field-label"><span>Vai trò</span><small>Có thể chọn một hoặc nhiều vai trò cho tài khoản.</small></div><div className="user-role-selector">{roles.length?roles.map((r,i)=>{const roleId=Number(r.id);const selected=Number.isFinite(roleId)&&f.role_ids.includes(roleId);return <button type="button" className={selected?'selected':''} key={r.id??r.role_code??i} onClick={()=>Number.isFinite(roleId)&&toggleRole(roleId)} disabled={!Number.isFinite(roleId)}><span className="role-check">{selected?'✓':''}</span><span><strong>{r.role_name}</strong><small>{r.role_code||`ID ${r.id??'—'}`}</small></span></button>}):<div className="role-selector-empty">Chưa có vai trò khả dụng. Hãy tạo vai trò tại mục Vai trò & phân quyền.</div>}</div>{!f.role_ids.length&&<small className="field-help">Tài khoản chưa được gán vai trò RBAC.</small>}</div>
+    {canSetSuperAdmin&&!edit&&<div className="two-col">
+      <label>Phân loại tài khoản
+        <select value={f.is_super_admin?'admin':'staff'} onChange={e=>setF(x=>({...x,is_super_admin:e.target.value==='admin'}))}>
+          <option value="staff">Nhân viên (phân quyền theo vai trò bên dưới)</option>
+          <option value="admin">Admin · Super Admin (Toàn quyền hệ thống)</option>
+        </select>
+      </label>
+      <div style={{display:'flex',alignItems:'flex-end',paddingBottom:6}}>
+        <span className={`badge ${previewAccountType==='Nhân viên'?'neutral':'info'}`}>Đang cấu hình: {previewAccountType}</span>
+      </div>
+    </div>}
+    <div className="user-role-field"><div className="role-field-label"><span>Vai trò ({previewAccountType})</span><small>Có thể chọn một hoặc nhiều vai trò cho tài khoản.</small></div><div className="user-role-selector">{roles.length?roles.map((r,i)=>{const roleId=Number(r.id);const selected=Number.isFinite(roleId)&&f.role_ids.includes(roleId);return <button type="button" className={selected?'selected':''} key={r.id??r.role_code??i} onClick={()=>Number.isFinite(roleId)&&toggleRole(roleId)} disabled={!Number.isFinite(roleId)}><span className="role-check">{selected?'✓':''}</span><span><strong>{r.role_name}</strong><small>{r.role_code||`ID ${r.id??'—'}`}</small></span></button>}):<div className="role-selector-empty">Chưa có vai trò khả dụng. Hãy tạo vai trò tại mục Vai trò & phân quyền.</div>}</div>{!f.role_ids.length&&!f.is_super_admin&&<small className="field-help">Tài khoản chưa được gán vai trò RBAC (mặc định: Nhân viên).</small>}</div>
     <label className="employee-link-field">Liên kết nhân viên
       <div className="employee-search-input"><Search/><input value={employeeQuery} onChange={e=>{setEmployeeQuery(e.target.value);if(!e.target.value)setF(x=>({...x,employee_id:''}))}} placeholder="Tìm theo tên, mã nhân viên hoặc số điện thoại..."/>{(employeeQuery||f.employee_id)&&<button type="button" onClick={clearEmployee}><X/></button>}</div>
       {searching&&<small className="field-help">Đang tìm nhân viên...</small>}
@@ -458,10 +519,10 @@ function ResetUserPasswordForm({user,onComplete}){
 
 function TemporaryCredentials({credentials,close}){
   const [copied,setCopied]=useState(''),[error,setError]=useState('');
-  const rows=credentials.map(item=>({username:item.username,password:item.temporary_password??item.temporaryPassword,employee_id:item.employee_id||''}));
+  const rows=credentials.map(item=>({username:item.username,password:item.temporary_password??item.temporaryPassword,accountType:item.account_type||resolveAccountTypeLabel(item),employee_id:item.employee_id||''}));
   const csvEscape=value=>`"${String(value??'').replace(/"/g,'""')}"`;
   const download=()=>{
-    const lines=[['Tài khoản','Mật khẩu tạm','Mã nhân viên'],...rows.map(item=>[item.username,item.password,item.employee_id])].map(line=>line.map(csvEscape).join(','));
+    const lines=[['Tài khoản','Loại tài khoản','Mật khẩu tạm','Mã nhân viên'],...rows.map(item=>[item.username,item.accountType,item.password,item.employee_id])].map(line=>line.map(csvEscape).join(','));
     const blob=new Blob(['\uFEFF',lines.join('\r\n')],{type:'text/csv;charset=utf-8'});
     const url=URL.createObjectURL(blob),a=document.createElement('a');
     a.href=url;a.download='TH79_MatKhauTam.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
@@ -472,10 +533,10 @@ function TemporaryCredentials({credentials,close}){
     catch{setError('Không thể sao chép tự động. Hãy chọn và sao chép thông tin trực tiếp.')}
   };
   return <div className="form-stack">
-    <div className="system-users-note"><ShieldCheck/><span>Mật khẩu này chỉ xuất hiện lần này. Tài khoản phải đổi mật khẩu ngay lần đăng nhập đầu tiên; không gửi cả danh sách qua kênh công khai.</span></div>
+    <div className="system-users-note"><ShieldCheck/><span>Mật khẩu ban đầu chỉ hiển thị một lần tại đây. Tài khoản phải đổi mật khẩu ngay lần đăng nhập đầu tiên; không gửi qua kênh công khai.</span></div>
     {error&&<div className="form-error" role="alert">{error}</div>}
-    <div className="table-wrap"><table><thead><tr><th>Tài khoản</th><th>Mật khẩu tạm</th><th></th></tr></thead><tbody>
-      {rows.map(item=><tr key={item.username}><td><strong>{item.username}</strong></td><td><code>{item.password}</code></td><td><button className="btn small ghost" type="button" onClick={()=>copy(item)}>{copied===item.username?<CheckCircle2/>:<Copy/>}{copied===item.username?'Đã sao chép':'Sao chép'}</button></td></tr>)}
+    <div className="table-wrap"><table><thead><tr><th>Tài khoản</th><th>Loại</th><th>Mật khẩu ban đầu</th><th></th></tr></thead><tbody>
+      {rows.map(item=><tr key={item.username}><td><strong>{item.username}</strong></td><td><span className={`badge ${item.accountType==='Nhân viên'?'neutral':'info'}`} style={{fontSize:11}}>{item.accountType}</span></td><td><code>{item.password}</code></td><td><button className="btn small ghost" type="button" onClick={()=>copy(item)}>{copied===item.username?<CheckCircle2/>:<Copy/>}{copied===item.username?'Đã sao chép':'Sao chép'}</button></td></tr>)}
     </tbody></table></div>
     <div className="modal-form-actions"><button className="btn ghost" type="button" onClick={download}><Download/> Tải CSV</button><button className="btn primary" type="button" onClick={close}>Đã lưu an toàn · Đóng</button></div>
   </div>;

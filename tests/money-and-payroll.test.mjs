@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { computeMoneyEdit, formatVndDigits, parseVndDigits } from '../src/lib/money.js';
-import { foldVietnamese } from '../src/lib/format.js';
+import { foldVietnamese, resolveAccountTypeLabel } from '../src/lib/format.js';
 import { detectModifiedAdjustmentFields, summarizeAdjustmentLogs } from '../src/lib/payrollAdjustments.js';
 
 function simulateTyping(sequence, initialValue = 0) {
@@ -114,4 +114,11 @@ test('detectModifiedAdjustmentFields and summarizeAdjustmentLogs track manual ed
   assert.match(summary, /Thưởng/);
   assert.match(summary, /120\.000/);
   assert.match(summary, /Thưởng chuyên cần/);
+});
+
+test('resolveAccountTypeLabel differentiates Super Admin, Admin, and Nhân viên accounts', () => {
+  assert.equal(resolveAccountTypeLabel({ is_super_admin: 1 }), 'Super Admin');
+  assert.equal(resolveAccountTypeLabel({ roles: [{ role_code: 'ADMIN', role_name: 'Quản trị' }] }), 'Admin');
+  assert.equal(resolveAccountTypeLabel({ roles: [{ role_code: 'EMP', role_name: 'Nhân viên' }] }), 'Nhân viên');
+  assert.equal(resolveAccountTypeLabel({}), 'Nhân viên');
 });
