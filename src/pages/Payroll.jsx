@@ -11,7 +11,7 @@ import {api,apiUrl} from '../lib/api';
 import {Loading,PageHeader,Modal,Empty,Toast} from '../components/ui';
 import PayslipModal from '../components/PayslipModal';
 import MoneyInput from '../components/MoneyInput';
-import {employeeRouteId,fmtDate,foldVietnamese,initials,money} from '../lib/format';
+import {computeCalendarStandardWorkDays,DEFAULT_STANDARD_WORK_DAYS,employeeRouteId,fmtDate,foldVietnamese,initials,money} from '../lib/format';
 import {
   ADJUSTMENT_FIELD_LABELS,
   MIN_ADJUSTMENT_REASON_LENGTH,
@@ -83,6 +83,7 @@ const LEGAL_DEFAULTS_2026={
   effective_year:2026,
   effective_from:'2026-01-01',
   version:'LEGAL-2026-v1',
+  standard_work_days:DEFAULT_STANDARD_WORK_DAYS,
   region:1,
   si_floor:5310000,
   si_bhxh_bhyt_cap:46800000,
@@ -270,7 +271,7 @@ function exportPayrollCsv(rows,filename){
         getEmploymentStatus(item)==='probation'?'Thử việc':'Chính thức',
         Number(item.applied_salary)||0,
         Number(item.actual_work_days)||0,
-        Number(item.standard_work_days)||26,
+        Number(item.standard_work_days)||DEFAULT_STANDARD_WORK_DAYS,
         getEffectiveAllowance(item),
         Number(item.overtime_hours)||0,
         Number(item.overtime_pay)||0,
@@ -1053,6 +1054,18 @@ export default function Payroll(){
         </span>
       </div>}
 
+      {(()=>{
+        const stdDays=Number(period.standard_work_days)||DEFAULT_STANDARD_WORK_DAYS;
+        const calDays=period.calendar_work_days??computeCalendarStandardWorkDays(period.salary_month,period.salary_year);
+        if(Math.abs(stdDays-calDays)<=1e-6)return null;
+        return <div className="payroll-policy-note" role="status" style={{background:'#fffbeb',borderColor:'#fde68a',color:'#92400e'}}>
+          <TriangleAlert/>
+          <span>
+            <strong>Chênh lệch công lịch tháng {String(period.salary_month||'').padStart(2,'0')}/{period.salary_year}:</strong> Công thực tế theo lịch (T2–T6 + ½ T7) là <strong>{calDays} ngày</strong>, khác với công chuẩn áp dụng cho kỳ lương là <strong>{stdDays} ngày</strong>.
+          </span>
+        </div>;
+      })()}
+
       <section className="card payroll-workspace">
         <div className="card-head payroll-workspace-head">
           <div>
@@ -1060,7 +1073,7 @@ export default function Payroll(){
               <h3 style={{margin:0}}>{formatPeriodName(period)}</h3>
               <PeriodStatusBadge status={periodStatus}/>
             </div>
-            <p>Công chuẩn {period.standard_work_days||26} ngày · mọi điều chỉnh thủ công đều ghi lý do kế toán &amp; nhật ký.</p>
+            <p>Công chuẩn {period.standard_work_days||DEFAULT_STANDARD_WORK_DAYS} ngày (công lịch T2–T6 + ½ T7: {period.calendar_work_days??computeCalendarStandardWorkDays(period.salary_month,period.salary_year)} ngày) · mọi điều chỉnh thủ công đều ghi lý do kế toán &amp; nhật ký.</p>
           </div>
           <div className="payroll-tools">
             {canManage&&<div className="payroll-menu-wrap" ref={syncMenuRef}>
@@ -1670,7 +1683,7 @@ function PayrollRow({item,selected,onToggleSelect,showCols,canEdit,isLocked,busy
       setDraftDays(String(orig));
       return;
     }
-    const std=Math.max(1,Number(item.standard_work_days)||26);
+    const std=Math.max(1,Number(item.standard_work_days)||DEFAULT_STANDARD_WORK_DAYS);
     if(Math.abs(parsed-orig)<=1e-6){
       setDraftDays(String(orig));
       return;
@@ -1743,9 +1756,9 @@ function PayrollRow({item,selected,onToggleSelect,showCols,canEdit,isLocked,busy
               onBlur={commitWorkDays}
               onKeyDown={ev=>{if(ev.key==='Enter'){ev.preventDefault();ev.currentTarget.blur();}else if(ev.key==='Escape'){setDraftDays(String(item.actual_work_days??0));ev.currentTarget.blur();}}}
             />
-            <span>/ {item.standard_work_days||26}</span>
+            <span>/ {item.standard_work_days||DEFAULT_STANDARD_WORK_DAYS}</span>
           </div>
-        :<span>{item.actual_work_days??0} / {item.standard_work_days||26}</span>}
+        :<span>{item.actual_work_days??0} / {item.standard_work_days||DEFAULT_STANDARD_WORK_DAYS}</span>}
     </td>
     {showCols.allowances&&<td className="money-cell">{money(getEffectiveAllowance(item))}</td>}
     {showCols.overtime&&<td className="money-cell">
@@ -1821,7 +1834,7 @@ function PayrollMobileCard({item,isDraft,selected,onToggleSelect,onOpenDetail,on
       </div>
     </div>
     <div className="pmc-metrics">
-      <div><small>Ngày công</small><strong>{item.actual_work_days??0} / {item.standard_work_days||26}</strong></div>
+      <div><small>Ngày công</small><strong>{item.actual_work_days??0} / {item.standard_work_days||DEFAULT_STANDARD_WORK_DAYS}</strong></div>
       <div><small>{isDraft?'Gross (Tạm tính)':'Gross'}</small><strong>{money(item.gross_salary)}</strong></div>
       <div><small>Khấu trừ</small><strong className="warn">{money(item.total_deduction)}</strong></div>
       <div><small>{isDraft?'Thực lãnh (Tạm tính)':'Thực lãnh'}</small><strong className="net">{money(displayNet)}</strong></div>
@@ -2036,7 +2049,7 @@ function PayrollItemForm({item,isDraft,isLocked,prorateAllowances=true,compact=f
   const modifiedAdjustments=useMemo(()=>detectModifiedAdjustmentFields(item,f),[item,f]);
   const needsReason=modifiedAdjustments.length>0;
 
-  const standardDays=Math.max(1,Number(item.standard_work_days)||26);
+  const standardDays=Math.max(1,Number(item.standard_work_days)||DEFAULT_STANDARD_WORK_DAYS);
   const actualDays=Math.max(0,Number(f.actual_work_days)||0);
   const salaryByDays=Math.round((Number(item.applied_salary)||0)*Math.min(actualDays,standardDays*2)/standardDays);
   const rawAllowance=Number(f.allowance_total)||0;
@@ -2450,32 +2463,19 @@ function PayrollStat({label,value,icon:Icon,tone='default',statusTag=null,tip=''
   </div>;
 }
 
-function computeCalendarStandardWorkDays(month,year){
-  const m=Number(month),y=Number(year);
-  if(!Number.isInteger(m)||m<1||m>12||!Number.isInteger(y)||y<2000||y>2200)return 26;
-  const days=new Date(Date.UTC(y,m,0)).getUTCDate();
-  let total=0;
-  for(let d=1;d<=days;d++){
-    const dow=new Date(Date.UTC(y,m-1,d)).getUTCDay();
-    if(dow>=1&&dow<=5)total+=1;
-    else if(dow===6)total+=0.5;
-  }
-  return total;
-}
-
 function PeriodForm({initialSettings,done,onCancel}){
   const now=new Date();
   const initMonth=now.getMonth()+1;
   const initYear=now.getFullYear();
-  const [f,setF]=useState({month:initMonth,year:initYear,name:'',salary_code:'',standard_work_days:computeCalendarStandardWorkDays(initMonth,initYear),status:'draft',note:''});
-  const [manualStd,setManualStd]=useState(false);
+  const configuredDefaultStd=Number(initialSettings?.standard_work_days)||DEFAULT_STANDARD_WORK_DAYS;
+  const [f,setF]=useState({month:initMonth,year:initYear,name:'',salary_code:'',standard_work_days:configuredDefaultStd,status:'draft',note:''});
   const [busy,setBusy]=useState(false),[error,setError]=useState('');
+  const calendarDays=computeCalendarStandardWorkDays(f.month,f.year);
   const changeMonthYear=(nextMonth,nextYear)=>{
     setF(prev=>({
       ...prev,
       month:nextMonth,
-      year:nextYear,
-      standard_work_days:manualStd?prev.standard_work_days:computeCalendarStandardWorkDays(nextMonth,nextYear)
+      year:nextYear
     }));
   };
   const submit=async e=>{
@@ -2485,7 +2485,7 @@ function PeriodForm({initialSettings,done,onCancel}){
     if(!isValidNumber(f.standard_work_days,{min:1,max:31})||Number(f.standard_work_days)*2%1!==0){setError('Công chuẩn phải từ 1 đến 31 ngày và theo bước 0,5.');return}
     setBusy(true);try{const r=await api('/payroll/periods',{method:'POST',body:JSON.stringify({...f,settings_snapshot:initialSettings})});done(r.id)}catch(e){setError(e.message)}finally{setBusy(false)}
   };
-  return <form className="form-stack modal-form" noValidate onSubmit={submit}>{error&&<div className="form-error">{error}</div>}<div className="two-col"><label>Tháng<input type="number" min="1" max="12" step="1" required value={f.month} onChange={e=>changeMonthYear(e.target.value,f.year)}/></label><label>Năm<input type="number" min="2000" max="2200" step="1" required value={f.year} onChange={e=>changeMonthYear(f.month,e.target.value)}/></label></div><label>Tên kỳ lương<input maxLength="120" value={f.name} onChange={e=>setF({...f,name:e.target.value})} placeholder={`Bảng lương ${f.month}/${f.year}`}/></label><div className="two-col"><label>Mã kỳ lương<input maxLength="40" value={f.salary_code} onChange={e=>setF({...f,salary_code:e.target.value})}/></label><label>Công chuẩn (tự tính theo lịch T2–T6 + ½ T7)<input type="number" min="1" max="31" step="0.5" required value={f.standard_work_days} onChange={e=>{setManualStd(true);setF({...f,standard_work_days:e.target.value})}}/></label></div><label>Ghi chú<textarea rows="3" maxLength="2000" value={f.note} onChange={e=>setF({...f,note:e.target.value})}/></label><div className="modal-actions"><button type="button" className="btn" onClick={onCancel} disabled={busy}>Hủy</button><button className="btn primary" disabled={busy}><Plus/> {busy?'Đang tạo...':'Tạo & nạp nhân sự'}</button></div></form>;
+  return <form className="form-stack modal-form" noValidate onSubmit={submit}>{error&&<div className="form-error">{error}</div>}<div className="two-col"><label>Tháng<input type="number" min="1" max="12" step="1" required value={f.month} onChange={e=>changeMonthYear(e.target.value,f.year)}/></label><label>Năm<input type="number" min="2000" max="2200" step="1" required value={f.year} onChange={e=>changeMonthYear(f.month,e.target.value)}/></label></div><label>Tên kỳ lương<input maxLength="120" value={f.name} onChange={e=>setF({...f,name:e.target.value})} placeholder={`Bảng lương ${f.month}/${f.year}`}/></label><div className="two-col"><label>Mã kỳ lương<input maxLength="40" value={f.salary_code} onChange={e=>setF({...f,salary_code:e.target.value})}/></label><label>Công chuẩn (mặc định cấu hình: {configuredDefaultStd} ngày)<input type="number" min="1" max="31" step="0.5" required value={f.standard_work_days} onChange={e=>setF({...f,standard_work_days:e.target.value})}/></label></div>{Math.abs(Number(f.standard_work_days)-calendarDays)>1e-6&&<div className="payroll-policy-note" style={{background:'#fffbeb',borderColor:'#fde68a',color:'#92400e',margin:0}}><TriangleAlert size={15}/><span>Công lịch tháng {String(f.month).padStart(2,'0')}/{f.year} (T2–T6 + ½ T7) là <strong>{calendarDays} ngày</strong>, khác với công chuẩn đang chọn (<strong>{f.standard_work_days} ngày</strong>).</span></div>}<label>Ghi chú<textarea rows="3" maxLength="2000" value={f.note} onChange={e=>setF({...f,note:e.target.value})}/></label><div className="modal-actions"><button type="button" className="btn" onClick={onCancel} disabled={busy}>Hủy</button><button className="btn primary" disabled={busy}><Plus/> {busy?'Đang tạo...':'Tạo & nạp nhân sự'}</button></div></form>;
 }
 
 function SettingsForm({initial,periodVersion,versions,canEdit,done,onCancel}){
@@ -2512,6 +2512,7 @@ function SettingsForm({initial,periodVersion,versions,canEdit,done,onCancel}){
     try{
       const payload={
         ...f,
+        standard_work_days:Number(f.standard_work_days)||DEFAULT_STANDARD_WORK_DAYS,
         region:Number(f.region)||1,
         si_floor:Number(f.si_floor)||REGION_OPTIONS.find(r=>r.value===(Number(f.region)||1))?.minWage||5310000,
         si_bhxh_bhyt_cap:Number(f.si_bhxh_bhyt_cap)||46800000,
@@ -2557,6 +2558,9 @@ function SettingsForm({initial,periodVersion,versions,canEdit,done,onCancel}){
       <div className="three-col">
         <label>Phiên bản<input required value={f.version} disabled={!canEdit} onChange={e=>set('version',e.target.value)}/></label>
         <label>Ngày hiệu lực<input required type="date" value={f.effective_from} disabled={!canEdit} onChange={e=>set('effective_from',e.target.value)}/></label>
+        <label>Công chuẩn / tháng (ngày)<input type="number" min="1" max="31" step="0.5" required value={f.standard_work_days} disabled={!canEdit} onChange={e=>set('standard_work_days',e.target.value)}/></label>
+      </div>
+      <div style={{marginTop:10}}>
         <label>Vùng lương tối thiểu
           <select value={Number(f.region)||1} disabled={!canEdit} onChange={e=>handleRegionChange(e.target.value)}>
             {REGION_OPTIONS.map(opt=><option key={opt.value} value={opt.value}>{opt.label}</option>)}
@@ -2684,6 +2688,7 @@ function normalizeSettings(settings){
   return {
     ...LEGAL_DEFAULTS_2026,
     ...s,
+    standard_work_days:s.standard_work_days??LEGAL_DEFAULTS_2026.standard_work_days,
     region,
     si_floor:s.si_floor??regionMin,
     si_bhxh_bhyt_cap:s.si_bhxh_bhyt_cap??LEGAL_DEFAULTS_2026.si_bhxh_bhyt_cap,

@@ -1,14 +1,14 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  Briefcase, Building2, CalendarCheck2, CalendarDays, CalendarOff, CheckCircle2,
+  AlertTriangle, Briefcase, Building2, CalendarCheck2, CalendarDays, CalendarOff, CheckCircle2,
   Clock3, CreditCard, Download, Edit3, ExternalLink, FileText, IdCard, KeyRound,
   Landmark, Mail, MapPin, MessageSquareWarning, Phone, Plus, QrCode, Send,
   ShieldCheck, Trash2, Upload, UserPlus, UserRound, Users, WalletCards
 } from 'lucide-react';
 import { api, apiUrl, qs } from '../lib/api';
 import { Badge, Empty, Loading, Modal, PageHeader, Toast } from '../components/ui';
-import { entityId, fmtDate, initials, money } from '../lib/format';
+import { DEFAULT_STANDARD_WORK_DAYS, entityId, fmtDate, initials, money } from '../lib/format';
 import EmployeeBadgeCard from '../components/EmployeeBadgeCard';
 import TimesheetCalendar from '../components/TimesheetCalendar';
 import PayslipModal from '../components/PayslipModal';
@@ -252,7 +252,7 @@ export default function SelfService() {
         <span className="stat-icon"><CalendarCheck2 size={20} /></span>
         <div>
           <span className="stat-label">Công tháng {String(month).padStart(2, '0')}/{year}</span>
-          <strong className="stat-value">{tsRow ? `${tsRow.payable_work_days}/${att?.standardWorkDays || 26}` : attRecords.length}</strong>
+          <strong className="stat-value">{tsRow ? `${tsRow.payable_work_days}/${att?.standardWorkDays ?? DEFAULT_STANDARD_WORK_DAYS}` : attRecords.length}</strong>
           <small className="stat-detail">
             {tsRow?.unpaid_leave_days > 0
               ? `Nghỉ không phép (lương): ${tsRow.unpaid_leave_days} ngày`
@@ -397,13 +397,26 @@ export default function SelfService() {
           <button type="button" className="btn ghost small" style={{ minHeight: 44 }} onClick={() => { setAdjPrefill(null); setOpenAdj(true); }}><Edit3 size={14} /> Giải trình công</button>
         </div>
       </div>
+      {att?.differsFromCalendar && att?.calendarWorkDays !== undefined && (
+        <div
+          className="payroll-policy-note"
+          role="status"
+          style={{ margin: '0 0 12px', background: '#fffbeb', borderColor: '#fde68a', color: '#92400e' }}
+        >
+          <AlertTriangle size={16} style={{ flex: 'none' }} />
+          <span>
+            <strong>Lưu ý công chuẩn tháng {String(month).padStart(2, '0')}/{year}:</strong> Công làm việc theo lịch (T2–T6 + ½ T7) là <strong>{att.calendarWorkDays} ngày</strong>, khác với công chuẩn cấu hình của công ty là <strong>{att.standardWorkDays ?? DEFAULT_STANDARD_WORK_DAYS} ngày</strong>.
+          </span>
+        </div>
+      )}
       {tsRow
         ? <TimesheetCalendar
             row={tsRow}
             month={month}
             year={year}
             daysInMonth={att?.daysInMonth || 30}
-            standardWorkDays={att?.standardWorkDays || 26}
+            standardWorkDays={att?.standardWorkDays ?? DEFAULT_STANDARD_WORK_DAYS}
+            calendarWorkDays={att?.calendarWorkDays ?? null}
             onSelectDay={(dayNum, cell) => {
               const iso = `${year}-${String(month).padStart(2, '0')}-${String(dayNum).padStart(2, '0')}`;
               setAdjPrefill({
@@ -830,7 +843,7 @@ function PayslipRow({ item, busy, onView, onConfirm, onDispute }) {
         <div style={{ display: 'flex', flexDirection: 'column', gap: 3, minWidth: 0, flex: '1 1 220px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
             <strong style={{ fontSize: 13.5 }}>
-              {title} · {item.actual_work_days ?? 0}/{item.standard_work_days ?? 26} công
+              {title} · {item.actual_work_days ?? 0}/{item.standard_work_days ?? DEFAULT_STANDARD_WORK_DAYS} công
             </strong>
             <span className={`badge ${badge.tone}`}>{badge.label}</span>
           </div>

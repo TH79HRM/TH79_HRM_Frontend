@@ -1,4 +1,6 @@
-export default function TimesheetCalendar({ row, month, year, daysInMonth, standardWorkDays = 26, onSelectDay }) {
+import { DEFAULT_STANDARD_WORK_DAYS } from '../lib/format';
+
+export default function TimesheetCalendar({ row, month, year, daysInMonth, standardWorkDays = DEFAULT_STANDARD_WORK_DAYS, calendarWorkDays = null, onSelectDay }) {
   if (!row) return null;
   const firstWeekday = (new Date(year, month - 1, 1).getDay() + 6) % 7; // 0 = Mon
   const cells = [];
@@ -14,6 +16,9 @@ export default function TimesheetCalendar({ row, month, year, daysInMonth, stand
       <span>Đi muộn: <strong>{row.late_count} lần</strong></span>
       <span>OT: <strong>{row.overtime_hours}h</strong></span>
       <span>Tổng tính lương: <strong>{row.payable_work_days}/{standardWorkDays} ngày</strong></span>
+      {calendarWorkDays !== null && calendarWorkDays !== undefined && Math.abs(Number(calendarWorkDays) - Number(standardWorkDays)) > 1e-6 && (
+        <span style={{ color: '#b45309' }}>Công lịch tháng: <strong>{calendarWorkDays} ngày</strong> (cấu hình: {standardWorkDays} ngày)</span>
+      )}
     </div>
 
     <div className="ts-cal-weekdays">

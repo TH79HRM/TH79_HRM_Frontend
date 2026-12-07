@@ -82,6 +82,24 @@ export function foldVietnamese(value){
     .trim();
 }
 
+export const DEFAULT_STANDARD_WORK_DAYS = 26;
+
+export function computeCalendarStandardWorkDays(month, year) {
+  const m = Number(month);
+  const y = Number(year);
+  if (!Number.isInteger(m) || m < 1 || m > 12 || !Number.isInteger(y) || y < 2000 || y > 2200) {
+    return DEFAULT_STANDARD_WORK_DAYS;
+  }
+  const days = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  let total = 0;
+  for (let d = 1; d <= days; d++) {
+    const dow = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+    if (dow >= 1 && dow <= 5) total += 1;
+    else if (dow === 6) total += 0.5;
+  }
+  return total;
+}
+
 export function resolveAccountTypeLabel(user={},roles=[]){
   if(Number(user?.is_super_admin)===1||user?.is_super_admin===true||user?.isSuperAdmin)return 'Super Admin';
   const roleList=Array.isArray(roles)&&roles.length?roles:(Array.isArray(user?.roles)?user.roles:[]);

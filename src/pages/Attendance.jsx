@@ -7,7 +7,7 @@ import {
 } from 'lucide-react';
 import { api, apiUrl, qs } from '../lib/api';
 import { Badge, Empty, Loading, Modal, PageHeader, StatCard, Toast } from '../components/ui';
-import { fmtDate, initials } from '../lib/format';
+import { DEFAULT_STANDARD_WORK_DAYS, fmtDate, initials } from '../lib/format';
 import { useAuth } from '../hooks/useAuth';
 import BiometricScanner from '../components/BiometricScanner';
 import AttendanceImport from '../components/AttendanceImport';
@@ -559,7 +559,7 @@ export default function Attendance() {
       <div className="card-head">
         <div>
           <h3>Bảng chấm công tháng {String(month).padStart(2, '0')}/{year}</h3>
-          <p>Công chuẩn tham chiếu: {timesheet?.standardWorkDays || 26} ngày · Tổng hợp công thực tế, phép năm hưởng lương, nghỉ lễ và tăng ca</p>
+          <p>Công chuẩn cấu hình: {timesheet?.standardWorkDays ?? DEFAULT_STANDARD_WORK_DAYS} ngày{timesheet?.calendarWorkDays !== undefined ? ` · Công lịch T2–T6 + ½ T7: ${timesheet.calendarWorkDays} ngày` : ''} · Tổng hợp công thực tế, phép năm hưởng lương, nghỉ lễ và tăng ca</p>
         </div>
         <div className="ts-card-actions">
           <button
@@ -603,6 +603,19 @@ export default function Attendance() {
         </select>
       </div>
 
+      {timesheet && timesheet.calendarWorkDays !== undefined && Math.abs(Number(timesheet.calendarWorkDays) - Number(timesheet.standardWorkDays ?? DEFAULT_STANDARD_WORK_DAYS)) > 1e-6 && (
+        <div
+          className="payroll-policy-note"
+          role="status"
+          style={{ margin: '0 0 12px', background: '#fffbeb', borderColor: '#fde68a', color: '#92400e' }}
+        >
+          <AlertTriangle size={16} style={{ flex: 'none' }} />
+          <span>
+            <strong>Chênh lệch công lịch tháng {String(month).padStart(2, '0')}/{year}:</strong> Số ngày làm việc thực tế theo lịch (T2–T6 + ½ T7) là <strong>{timesheet.calendarWorkDays} ngày</strong>, khác với công chuẩn cấu hình của công ty là <strong>{timesheet.standardWorkDays} ngày</strong>.
+          </span>
+        </div>
+      )}
+
       <div className="ts-legend-bar" aria-label="Chú thích ký hiệu bảng công">
         <span><i className="ts-ok">1</i> Đủ công</span>
         <span><i className="ts-late">M</i> Muộn / về sớm</span>
@@ -625,7 +638,7 @@ export default function Attendance() {
                 <span className="mini-avatar">{initials(row.full_name)}</span>
                 <span><strong>{row.full_name}</strong><small>{row.employee_code}</small></span>
               </span>
-              <strong>{row.payable_work_days}/{timesheet.standardWorkDays || 26}</strong>
+              <strong>{row.payable_work_days}/{timesheet.standardWorkDays ?? DEFAULT_STANDARD_WORK_DAYS}</strong>
             </div>
             {(missingOutCount > 0 || unapprovedOt > 0) && <div className="ts-anomaly-chips">
               {missingOutCount > 0 && <span className="badge warning">Thiếu giờ ra ({missingOutCount} ngày)</span>}
@@ -658,7 +671,7 @@ export default function Attendance() {
           </thead>
           <tbody>
             {displayedTimesheetItems.map(row => {
-              const std = timesheet.standardWorkDays || 26;
+              const std = timesheet.standardWorkDays ?? DEFAULT_STANDARD_WORK_DAYS;
               const pct = Math.min(100, Math.round(((Number(row.payable_work_days) || 0) / std) * 100));
               const missingOutCount = countMissingOutDays(row);
               const unapprovedOt = Number(row.unapproved_ot_hours || 0);
@@ -996,7 +1009,7 @@ export default function Attendance() {
     </Modal>
 
     <Modal open={Boolean(tsDetailRow)} onClose={() => setTsDetailRow(null)} title={`Lịch chấm công tháng ${String(month).padStart(2, '0')}/${year} — ${tsDetailRow?.full_name || ''}`} wide>
-      {tsDetailRow && timesheet && <TimesheetCalendar row={tsDetailRow} month={month} year={year} daysInMonth={timesheet.daysInMonth} standardWorkDays={timesheet.standardWorkDays || 26} />}
+      {tsDetailRow && timesheet && <TimesheetCalendar row={tsDetailRow} month={month} year={year} daysInMonth={timesheet.daysInMonth} standardWorkDays={timesheet.standardWorkDays ?? DEFAULT_STANDARD_WORK_DAYS} calendarWorkDays={timesheet.calendarWorkDays ?? null} />}
     </Modal>
   </div>;
 }
