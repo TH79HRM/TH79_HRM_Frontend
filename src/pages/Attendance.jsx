@@ -683,7 +683,7 @@ export default function Attendance() {
                   </button>
                 </td>
                 <td><strong>{row.present_days}</strong> <span className="muted-inline">ngày</span></td>
-                <td>Phép: <strong>{row.paid_leave_days}</strong>{row.unpaid_leave_days > 0 ? <> · Không phép (lương): <strong>{row.unpaid_leave_days}</strong></> : null} · Lễ: <strong>{row.holiday_days}</strong></td>
+                <td>Phép: <strong>{row.paid_leave_days}</strong>{row.unpaid_leave_days > 0 ? <> · Không phép (không hưởng lương): <strong>{row.unpaid_leave_days}</strong></> : null} · Lễ: <strong>{row.holiday_days}</strong></td>
                 <td>
                   <div className="ts-anomaly-chips">
                     {row.late_count > 0 ? <span className="badge warning">{row.late_count} lần muộn</span> : <span className="badge success">Đúng giờ</span>}

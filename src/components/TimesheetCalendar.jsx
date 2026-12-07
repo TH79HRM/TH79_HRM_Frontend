@@ -11,7 +11,7 @@ export default function TimesheetCalendar({ row, month, year, daysInMonth, stand
     <div className="ts-cal-summary">
       <span>Công làm: <strong>{row.present_days}</strong></span>
       <span>Nghỉ có phép: <strong>{row.paid_leave_days}</strong></span>
-      {row.unpaid_leave_days > 0 && <span>Nghỉ không phép (lương): <strong>{row.unpaid_leave_days}</strong></span>}
+      {row.unpaid_leave_days > 0 && <span>Nghỉ không phép (không hưởng lương): <strong>{row.unpaid_leave_days}</strong></span>}
       <span>Nghỉ lễ: <strong>{row.holiday_days}</strong></span>
       <span>Đi muộn: <strong>{row.late_count} lần</strong></span>
       <span>OT: <strong>{row.overtime_hours}h</strong></span>
@@ -40,7 +40,7 @@ export default function TimesheetCalendar({ row, month, year, daysInMonth, stand
         const statusText = c.type === 'weekend' ? 'Cuối tuần'
           : c.type === 'holiday' ? 'Nghỉ lễ'
           : c.type === 'paid_leave' ? (c.label || 'Nghỉ có phép')
-          : c.type === 'unpaid_leave' ? (c.label || 'Nghỉ không phép (không lương)')
+          : c.type === 'unpaid_leave' ? (c.label || 'Nghỉ không phép (không hưởng lương)')
           : c.check_in ? `${c.check_in} - ${c.check_out || 'Chưa ra'}`
           : (c.label || 'Chưa có công');
         const interactive = typeof onSelectDay === 'function' && c.type !== 'weekend';
@@ -68,7 +68,7 @@ export default function TimesheetCalendar({ row, month, year, daysInMonth, stand
       <span><i className="ts-ok" /> Đúng giờ</span>
       <span><i className="ts-late" /> Đi muộn / về sớm</span>
       <span><i className="ts-leave" /> Nghỉ phép</span>
-      <span><i className="ts-unpaid" /> Nghỉ không phép (lương)</span>
+      <span><i className="ts-unpaid" /> Nghỉ không phép (không hưởng lương)</span>
       <span><i className="ts-hol" /> Nghỉ lễ</span>
       <span><i className="ts-wk" /> Cuối tuần</span>
       <span><i className="ts-missing-out" /> Thiếu giờ ra</span>

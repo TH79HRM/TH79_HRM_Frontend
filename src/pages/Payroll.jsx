@@ -1066,6 +1066,25 @@ export default function Payroll(){
         </div>;
       })()}
 
+      {Array.isArray(detail?.resigned_leave_payouts)&&detail.resigned_leave_payouts.length>0&&<div className="payroll-policy-note" role="status" style={{flexDirection:'column',alignItems:'stretch',gap:8,background:'#eff6ff',borderColor:'#bfdbfe',color:'#1e3a8a'}}>
+        <div style={{display:'flex',alignItems:'center',gap:8}}>
+          <Info size={16}/>
+          <span>
+            <strong>Thanh toán phép năm chưa nghỉ cho nhân sự nghỉ việc ({detail.resigned_leave_payouts.length} NV)</strong> — Khoản 3 Điều 113 BLLĐ 2019 &amp; Khoản 3 Điều 67 NĐ 145/2020/NĐ-CP (căn cứ lương HĐ tháng trước liền kề; hiển thị tham chiếu, không tự động sửa công thức thuế/BH).
+          </span>
+        </div>
+        <div style={{display:'grid',gap:6,fontSize:12.5}}>
+          {detail.resigned_leave_payouts.map(rp=><div key={rp.employee_id} style={{display:'flex',justifyContent:'space-between',gap:12,flexWrap:'wrap',padding:'6px 10px',borderRadius:8,background:'rgba(255,255,255,0.75)',border:'1px solid #dbeafe'}}>
+            <span>
+              <strong>{rp.full_name}</strong> ({rp.employee_code||`#${rp.employee_id}`}) · Nghỉ việc: {fmtDate(rp.termination_date)} · Còn <strong>{rp.remaining_unused_days} ngày</strong> phép năm
+            </span>
+            <span>
+              Lương HĐ tháng {rp.preceding_month||'liền kề'}: <strong>{money(rp.preceding_contract_salary)}</strong> / {rp.standard_work_days} ngày → Thanh toán: <strong style={{color:'#1d4ed8'}}>{money(rp.payout_amount)}</strong>
+            </span>
+          </div>)}
+        </div>
+      </div>}
+
       <section className="card payroll-workspace">
         <div className="card-head payroll-workspace-head">
           <div>

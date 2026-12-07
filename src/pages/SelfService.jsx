@@ -255,7 +255,7 @@ export default function SelfService() {
           <strong className="stat-value">{tsRow ? `${tsRow.payable_work_days}/${att?.standardWorkDays ?? DEFAULT_STANDARD_WORK_DAYS}` : attRecords.length}</strong>
           <small className="stat-detail">
             {tsRow?.unpaid_leave_days > 0
-              ? `Nghỉ không phép (lương): ${tsRow.unpaid_leave_days} ngày`
+              ? `Nghỉ không phép (không hưởng lương): ${tsRow.unpaid_leave_days} ngày`
               : `Tổng ${totalWorkedHours.toFixed(1)} giờ làm`}
           </small>
         </div>
@@ -385,7 +385,7 @@ export default function SelfService() {
       <div className="card-head">
         <div>
           <h3>Lịch chấm công tháng {String(month).padStart(2, '0')}/{year}</h3>
-          <p>Theo dõi ngày công đi làm, đi muộn, nghỉ phép hưởng lương, nghỉ không phép (lương) và ngày lễ</p>
+          <p>Theo dõi ngày công đi làm, đi muộn, nghỉ phép hưởng lương, nghỉ không phép (không hưởng lương) và ngày lễ</p>
         </div>
         <div className="page-actions">
           <select value={month} onChange={ev => setMonth(Number(ev.target.value))}>
@@ -1215,7 +1215,7 @@ function SelfLeaveForm({ types, leaveBalance, done }) {
     {f.request_kind === 'leave' && leaveBalance && <div className={`leave-form-hint ${leaveBalance.is_probation || Number(leaveBalance.remaining_annual || 0) <= 0 ? 'warn' : 'info'}`}>
       {leaveBalance.is_probation
         ? <>Đang <b>thử việc</b>: chưa dùng được phép năm (nghỉ phép năm tính không lương; nghỉ ốm/thai sản theo BHXH; việc riêng Điều 115 vẫn hưởng lương).</>
-        : <>Quỹ phép năm còn <b>{leaveBalance.remaining_annual}/{leaveBalance.annual_quota} ngày</b>{Number(leaveBalance.remaining_annual || 0) <= 0 ? ' (đã hết phép năm; nghỉ phép năm sẽ tính không lương)' : ' (nếu nghỉ vượt quỹ, phần vượt sẽ tự tách sang không lương)'}.</>}
+        : <>Quỹ phép năm còn <b>{leaveBalance.remaining_annual}/{leaveBalance.annual_quota} ngày</b>{Number(leaveBalance.remaining_annual || 0) <= 0 ? (leaveBalance.allow_advance ? ' (đã hết phép năm; có thể ứng phép âm nếu được duyệt)' : ' (đã hết phép năm; vui lòng chọn Nghỉ không lương)') : (leaveBalance.allow_advance ? ' (chính sách cho phép ứng phép âm khi được duyệt)' : ' (không cho phép ứng quá số phép còn lại)')}.</>}
     </div>}
     {f.request_kind === 'leave' && <label>Loại phép<select value={f.leave_type_id} onChange={e => setF({ ...f, leave_type_id: e.target.value })}>{types.map(t => <option key={t.id} value={t.id}>{t.leave_name}</option>)}</select></label>}
     <div className="two-col">
