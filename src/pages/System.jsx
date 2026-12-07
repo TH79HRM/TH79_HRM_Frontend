@@ -202,7 +202,7 @@ function UsersTable({data,canManage,currentUser,open}){
       return <tr key={manageId||u.username||i}>
         <td><div className="system-user-identity"><span><UserRound/></span><div><div style={{display:'flex',alignItems:'center',gap:6,flexWrap:'wrap'}}><strong>{u.username}</strong><span className={`badge ${accountType==='Nhân viên'?'neutral':'info'}`} style={{fontSize:10.5}}>{accountType}</span></div><small>{u.email||'Chưa có email'}</small></div></div></td>
         <td>{u.employee_name||<span className="muted-text">Không liên kết</span>}</td>
-        <td>{u.is_super_admin?'Toàn quyền hệ thống':u.roles?.map(r=>r.role_name).join(', ')||'—'}</td>
+        <td>{u.is_super_admin?'Toàn quyền hệ thống':(u.roles?.map(r=>r.role_name||r.role_code).filter(Boolean).join(', ')||u.role_display||'Nhân viên (mặc định)')}</td>
         <td>{u.last_login_at?new Date(u.last_login_at).toLocaleString('vi-VN'):'—'}{u.must_change_password?<small className="block" style={{color:'#b45309',fontWeight:600}}>Chưa đổi MK ban đầu</small>:null}</td>
         <td><span className={`dot-status ${u.status}`}>{systemStatusLabel(u.status)}</span></td>
         {canManage&&<td><div className="row-actions">
@@ -272,13 +272,50 @@ function DeleteOrgConfirm({type,item,label,done,cancel}){
   </div>;
 }
 
+function findDefaultEmployeeRoleId(roles=[]){
+  const elevatedCodes=new Set(['ADMIN','CUSTOM_ADMIN','SUPER_ADMIN','HR','HCNS','MANAGER','ACCOUNTANT','VAN_THU']);
+  const candidates=(Array.isArray(roles)?roles:[]).filter(r=>{
+    if(!r||r.id==null||!Number.isFinite(Number(r.id)))return false;
+    if(r.is_active===false||r.is_active===0||String(r.status||'active').toLowerCase()==='inactive')return false;
+    const code=String(r.role_code||'').trim().toUpperCase();
+    const name=String(r.role_name||'').trim();
+    if(elevatedCodes.has(code)||/admin|quản trị|system|custom_admin/i.test(`${code} ${name}`))return false;
+    if(Array.isArray(r.permission_ids)&&r.permission_ids.length>0)return false;
+    return true;
+  });
+  const match=candidates.find(r=>String(r.role_code||'').trim().toUpperCase()==='EMPLOYEE')
+    ||candidates.find(r=>/^nhân viên$/i.test(String(r.role_name||'').trim()));
+  return match?Number(match.id):null;
+}
+
 function UserForm({roles,initial,canSetSuperAdmin=false,onCreated,done}){
   const edit=Boolean(initial);
-  const initialRoles=useMemo(()=>initial?.roles?.map(r=>Number(r.id)).filter(Number.isFinite)||[],[initial]);
+  const defaultEmployeeRoleId=useMemo(()=>findDefaultEmployeeRoleId(roles),[roles]);
+  const sortedRoles=useMemo(()=>{
+    const list=[...(Array.isArray(roles)?roles:[])];
+    return list.sort((a,b)=>{
+      const aDefault=Number(a.id)===defaultEmployeeRoleId?0:1;
+      const bDefault=Number(b.id)===defaultEmployeeRoleId?0:1;
+      if(aDefault!==bDefault)return aDefault-bDefault;
+      return Number(a.id||999)-Number(b.id||999);
+    });
+  },[roles,defaultEmployeeRoleId]);
+  const initialRoles=useMemo(
+    ()=>edit
+      ?(initial?.roles?.map(r=>Number(r.id)).filter(Number.isFinite)||[])
+      :(defaultEmployeeRoleId!=null?[defaultEmployeeRoleId]:[]),
+    [edit,initial,defaultEmployeeRoleId]
+  );
   const [f,setF]=useState({
     username:initial?.username||'',email:initial?.email||'',password:initial?'':generateClientInitialPassword(),employee_id:initial?.employee_id||'',
     role_ids:initialRoles,status:initial?.status||'active',is_super_admin:Boolean(Number(initial?.is_super_admin)===1)
   });
+  const [rolesTouched,setRolesTouched]=useState(false);
+  useEffect(()=>{
+    if(!edit&&!rolesTouched&&defaultEmployeeRoleId!=null&&f.role_ids.length===0){
+      setF(x=>({...x,role_ids:[defaultEmployeeRoleId]}));
+    }
+  },[edit,rolesTouched,defaultEmployeeRoleId,f.role_ids.length]);
   const [showPassword,setShowPassword]=useState(!edit);
   const [copiedPwd,setCopiedPwd]=useState(false);
   const [employeeQuery,setEmployeeQuery]=useState(initial?.employee_name||'');
@@ -302,10 +339,13 @@ function UserForm({roles,initial,canSetSuperAdmin=false,onCreated,done}){
     setEmployeeResults([]);
   };
   const clearEmployee=()=>{setF(x=>({...x,employee_id:''}));setEmployeeQuery('');setEmployeeResults([])};
-  const toggleRole=roleId=>setF(x=>({
-    ...x,
-    role_ids:x.role_ids.includes(roleId)?x.role_ids.filter(id=>id!==roleId):[...x.role_ids,roleId]
-  }));
+  const toggleRole=roleId=>{
+    setRolesTouched(true);
+    setF(x=>({
+      ...x,
+      role_ids:x.role_ids.includes(roleId)?x.role_ids.filter(id=>id!==roleId):[...x.role_ids,roleId]
+    }));
+  };
 
   const selectedRoleObjs=useMemo(()=>roles.filter(r=>f.role_ids.includes(Number(r.id))),[roles,f.role_ids]);
   const previewAccountType=resolveAccountTypeLabel({is_super_admin:f.is_super_admin?1:0},selectedRoleObjs);
@@ -373,7 +413,7 @@ function UserForm({roles,initial,canSetSuperAdmin=false,onCreated,done}){
         <span className={`badge ${previewAccountType==='Nhân viên'?'neutral':'info'}`}>Đang cấu hình: {previewAccountType}</span>
       </div>
     </div>}
-    <div className="user-role-field"><div className="role-field-label"><span>Vai trò ({previewAccountType})</span><small>Có thể chọn một hoặc nhiều vai trò cho tài khoản.</small></div><div className="user-role-selector">{roles.length?roles.map((r,i)=>{const roleId=Number(r.id);const selected=Number.isFinite(roleId)&&f.role_ids.includes(roleId);return <button type="button" className={selected?'selected':''} key={r.id??r.role_code??i} onClick={()=>Number.isFinite(roleId)&&toggleRole(roleId)} disabled={!Number.isFinite(roleId)}><span className="role-check">{selected?'✓':''}</span><span><strong>{r.role_name}</strong><small>{r.role_code||`ID ${r.id??'—'}`}</small></span></button>}):<div className="role-selector-empty">Chưa có vai trò khả dụng. Hãy tạo vai trò tại mục Vai trò & phân quyền.</div>}</div>{!f.role_ids.length&&!f.is_super_admin&&<small className="field-help">Tài khoản chưa được gán vai trò RBAC (mặc định: Nhân viên).</small>}</div>
+    <div className="user-role-field"><div className="role-field-label"><span>Vai trò ({previewAccountType})</span><small>Mặc định chọn vai trò thấp nhất (Nhân viên). Có thể chọn một hoặc nhiều vai trò.</small></div><div className="user-role-selector">{sortedRoles.length?sortedRoles.map((r,i)=>{const roleId=Number(r.id);const selected=Number.isFinite(roleId)&&f.role_ids.includes(roleId);return <button type="button" className={selected?'selected':''} key={r.id??r.role_code??i} onClick={()=>Number.isFinite(roleId)&&toggleRole(roleId)} disabled={!Number.isFinite(roleId)}><span className="role-check">{selected?'✓':''}</span><span><strong>{r.role_name}</strong><small>{r.role_code||`ID ${r.id??'—'}`}</small></span></button>}):<div className="role-selector-empty">Chưa có vai trò khả dụng. Hãy tạo vai trò tại mục Vai trò & phân quyền.</div>}</div>{!f.role_ids.length&&!f.is_super_admin&&<small className="field-help">Tài khoản chưa được gán vai trò RBAC (mặc định: Nhân viên).</small>}</div>
     <label className="employee-link-field">Liên kết nhân viên
       <div className="employee-search-input"><Search/><input value={employeeQuery} onChange={e=>{setEmployeeQuery(e.target.value);if(!e.target.value)setF(x=>({...x,employee_id:''}))}} placeholder="Tìm theo tên, mã nhân viên hoặc số điện thoại..."/>{(employeeQuery||f.employee_id)&&<button type="button" onClick={clearEmployee}><X/></button>}</div>
       {searching&&<small className="field-help">Đang tìm nhân viên...</small>}

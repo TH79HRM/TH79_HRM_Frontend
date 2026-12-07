@@ -8,7 +8,7 @@ export default function Login(){
   const nav=useNavigate();
   const [searchParams]=useSearchParams();
   const idleNotice=searchParams.get('reason')==='idle';
-  const [form,setForm]=useState({login:'admin',password:''});
+  const [form,setForm]=useState({login:'',password:''});
   const [show,setShow]=useState(false);
   const [error,setError]=useState('');
   const [busy,setBusy]=useState(false);
@@ -53,7 +53,7 @@ export default function Login(){
         {idleNotice&&!error&&<div className="alert" role="status" style={{padding:'10px 12px',borderRadius:10,background:'var(--amber-soft,#fff7e6)',border:'1px solid color-mix(in srgb,var(--amber,#f0a52b) 35%,transparent)',color:'#9a6000',fontSize:13,marginBottom:13}}><span>Phiên đăng nhập đã hết hạn do không hoạt động trong 30 phút. Vui lòng đăng nhập lại.</span></div>}
         {error&&<div className="alert danger"><span>{error}</span></div>}
         <div className="form-stack">
-          <label className="field"><span>Tài khoản hoặc email</span><div className="input-icon"><User/><input value={form.login} onChange={e=>setForm({...form,login:e.target.value})} onBlur={e=>setForm(f=>({...f,login:e.target.value.trim()}))} placeholder="admin" autoComplete="username" autoFocus/></div></label>
+          <label className="field"><span>Tài khoản hoặc email</span><div className="input-icon"><User/><input value={form.login} onChange={e=>setForm({...form,login:e.target.value})} onBlur={e=>setForm(f=>({...f,login:e.target.value.trim()}))} placeholder="Nhập tài khoản hoặc email" autoComplete="username" autoFocus/></div></label>
           <label className="field"><span>Mật khẩu</span><div className="input-icon"><LockKeyhole/><input type={show?'text':'password'} value={form.password} onChange={e=>setForm({...form,password:e.target.value})} onBlur={e=>setForm(f=>({...f,password:e.target.value.trim()}))} placeholder="Nhập mật khẩu" autoComplete="current-password"/><button type="button" className="password-toggle" onClick={()=>setShow(!show)}>{show?<EyeOff/>:<Eye/>}</button></div></label>
           <button className="btn btn-primary btn-block login-submit" disabled={busy}><span>{busy?'Đang xác thực...':'Đăng nhập hệ thống'}</span><ArrowRight/></button>
         </div>
