@@ -28,7 +28,7 @@ export default function System(){
   const {has,user}=useAuth();
   const nav=useNavigate();
   const [searchParams]=useSearchParams();
-  const [org,setOrg]=useState(null),[users,setUsers]=useState(null),[roles,setRoles]=useState(null),[activity,setActivity]=useState(null);
+  const [org,setOrg]=useState(null),[users,setUsers]=useState(null),[roles,setRoles]=useState(null),[activity,setActivity]=useState(null),[settings,setSettings]=useState(null);
   const [tab,setTab]=useState(searchParams.get('tab')||'overview'),[open,setOpen]=useState(null),[feedback,setFeedback]=useState(null),[error,setError]=useState('');
 
   useEffect(()=>{
@@ -43,6 +43,7 @@ export default function System(){
     if(has('user.view'))tasks.push(api('/system/users').then(setUsers));
     if(has('role.view'))tasks.push(api('/system/roles').then(setRoles));
     if(has('audit.view'))tasks.push(api('/activity?limit=10').then(setActivity));
+    if(has('system.manage')||has('user.view')||has('role.view')||has('organization.view'))tasks.push(api('/system/settings').then(setSettings));
     if(!tasks.length){
       setError('Tài khoản chưa được cấp quyền truy cập cấu hình hệ thống.');
       return;
@@ -98,9 +99,15 @@ export default function System(){
       </button>}
     </div>
 
-    {tab==='overview'&&<SystemOverview users={users} activity={activity} onUsers={()=>setTab('users')} onActivity={()=>nav('/activity')}/>} 
+    {tab==='overview'&&<>
+      <SystemOverview users={users} activity={activity} onUsers={()=>setTab('users')} onActivity={()=>nav('/activity')}/>
+      {settings&&<SecuritySettingsCard settings={settings} canManage={has('system.manage')||has('user.manage')} onSaved={nextDays=>{setSettings({resigned_payslip_view_days:nextDays});setFeedback({type:'success',message:`Đã cập nhật cấu hình xem phiếu lương sau nghỉ việc (${nextDays} ngày).`});}}/>}
+    </>}
     {tab==='org'&&org&&<Organization org={org} canManage={has('organization.manage')} open={setOpen}/>} 
-    {tab==='users'&&users&&<UsersTable data={users} canManage={has('user.manage')} currentUser={user} open={setOpen}/>} 
+    {tab==='users'&&users&&<>
+      <UsersTable data={users} canManage={has('user.manage')} currentUser={user} open={setOpen}/>
+      {settings&&<SecuritySettingsCard settings={settings} canManage={has('system.manage')||has('user.manage')} onSaved={nextDays=>{setSettings({resigned_payslip_view_days:nextDays});setFeedback({type:'success',message:`Đã cập nhật cấu hình xem phiếu lương sau nghỉ việc (${nextDays} ngày).`});}}/>}
+    </>}
     {tab==='roles'&&roles&&<RolesTable data={roles} canManage={has('role.manage')} open={setOpen}/>} 
 
     <Modal open={Boolean(open)} onClose={()=>setOpen(null)} title={open?.title||''} wide={['user','user-created','user-import','bulk-result','reset-password','reset-result'].includes(open?.kind)}>
@@ -565,6 +572,46 @@ function RoleForm({permissions,done}){
   const toggle=id=>setF(x=>({...x,permission_ids:x.permission_ids.includes(id)?x.permission_ids.filter(v=>v!==id):[...x.permission_ids,id]}));
   const submit=async e=>{e.preventDefault();setBusy(true);setError('');try{await api('/system/roles',{method:'POST',body:JSON.stringify(f)});done()}catch(err){setError(err.message)}finally{setBusy(false)}};
   return <form className="form-stack" onSubmit={submit}>{error&&<div className="form-error">{error}</div>}<div className="two-col"><label>Mã vai trò<input required minLength="2" maxLength="40" pattern="[A-Za-z0-9._\-]+" value={f.role_code} onChange={e=>setF({...f,role_code:e.target.value})}/></label><label>Tên vai trò<input required minLength="2" maxLength="120" value={f.role_name} onChange={e=>setF({...f,role_name:e.target.value})}/></label></div><label>Mô tả<input maxLength="500" value={f.description} onChange={e=>setF({...f,description:e.target.value})}/></label><div className="permission-grid">{permissions.map((p,i)=><label key={p.id??p.permission_code??i}><input type="checkbox" checked={f.permission_ids.includes(Number(p.id))} onChange={()=>toggle(Number(p.id))}/><span><strong>{p.permission_name}</strong><small>{p.permission_code}</small></span></label>)}</div><button className="btn primary" disabled={busy}>{busy?'Đang lưu...':'Lưu vai trò'}</button></form>;
+}
+
+function SecuritySettingsCard({settings,canManage,onSaved}){
+  const [days,setDays]=useState(String(settings?.resigned_payslip_view_days??0));
+  const [busy,setBusy]=useState(false),[error,setError]=useState('');
+
+  useEffect(()=>{
+    setDays(String(settings?.resigned_payslip_view_days??0));
+  },[settings?.resigned_payslip_view_days]);
+
+  const submit=async e=>{
+    e.preventDefault();
+    const num=Number(days);
+    if(days===''||!Number.isInteger(num)||num<0||num>3650){
+      setError('Số ngày phải là số nguyên từ 0 đến 3650.');
+      return;
+    }
+    setBusy(true);setError('');
+    try{
+      const res=await api('/system/settings',{method:'PUT',body:JSON.stringify({resigned_payslip_view_days:num})});
+      onSaved(Number(res?.resigned_payslip_view_days??num));
+    }catch(err){setError(err.message||'Không thể lưu cấu hình.');}
+    finally{setBusy(false)}
+  };
+
+  return <section className="card" style={{marginTop:16}}>
+    <div className="card-head">
+      <div><h3>Bảo mật tài khoản khi nhân viên nghỉ việc</h3><p>Tài khoản liên kết sẽ tự động bị khóa ngay khi nhân viên nghỉ việc hoặc bị xóa mềm.</p></div>
+    </div>
+    <form className="form-stack" onSubmit={submit}>
+      {error&&<div className="form-error">{error}</div>}
+      <div className="two-col" style={{alignItems:'end'}}>
+        <label>Số ngày cho phép xem phiếu lương sau khi nghỉ việc (mặc định: 0 = khóa hoàn toàn)
+          <input type="number" min="0" max="3650" step="1" disabled={!canManage||busy} value={days} onChange={e=>setDays(e.target.value)}/>
+        </label>
+        {canManage&&<div><button type="submit" className="btn primary" disabled={busy}><Save/>{busy?'Đang lưu...':'Lưu cấu hình'}</button></div>}
+      </div>
+      <small className="field-help">Khi đặt &gt; 0, nhân viên đã nghỉ việc trong thời hạn cấu hình chỉ được phép xem phiếu lương (chỉ đọc); toàn bộ chức năng khác vẫn bị chặn. Mọi thay đổi đều được ghi nhật ký hệ thống.</small>
+    </form>
+  </section>;
 }
 
 function systemStatusLabel(value){return ({active:'Đang hoạt động',inactive:'Ngưng hoạt động',locked:'Đã khóa',disabled:'Đã tắt',pending:'Chờ xử lý'})[String(value||'').toLowerCase()]||value||'—'}
