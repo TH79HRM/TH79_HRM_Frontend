@@ -127,7 +127,18 @@ export default function Contracts() {
               </td>
               {canManage && <td>
                 <div className="row-actions">
-                  <button type="button" className="icon-button small" title="Gia hạn hợp đồng" aria-label="Gia hạn hợp đồng" onClick={() => setModal({ kind: 'renew', item: c })}><RefreshCw size={15} /></button>
+                  {(() => {
+                    const today = new Date().toISOString().slice(0, 10);
+                    const canRenew = c.can_renew !== undefined
+                      ? Boolean(c.can_renew)
+                      : (!c.renewed_to_contract_id && (c.status === 'expired' || (c.status === 'active' && Boolean(c.end_date) && today >= String(c.end_date).slice(0, 10))));
+                    const renewTip = c.renewed_to_contract_id
+                      ? 'Hợp đồng này đã được gia hạn'
+                      : canRenew
+                        ? 'Gia hạn hợp đồng'
+                        : 'Chỉ được gia hạn khi hợp đồng đã hết hạn';
+                    return <button type="button" className="icon-button small" disabled={!canRenew} title={renewTip} aria-label={renewTip} onClick={() => setModal({ kind: 'renew', item: c })}><RefreshCw size={15} /></button>;
+                  })()}
                   <button type="button" className="icon-button small" title="Sửa hợp đồng" aria-label="Sửa hợp đồng" onClick={() => setModal({ kind: 'edit', item: c })}><Pencil size={15} /></button>
                   {['active', 'draft'].includes(c.status) && (
                     <button type="button" className="icon-button small" title="Chấm dứt hợp đồng" aria-label="Chấm dứt hợp đồng" onClick={() => setModal({ kind: 'terminate', item: c })}><Ban size={15} /></button>
