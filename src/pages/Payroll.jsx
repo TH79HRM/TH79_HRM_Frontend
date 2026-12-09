@@ -1,4 +1,5 @@
 import {Fragment,useEffect,useMemo,useRef,useState} from 'react';
+import {createPortal} from 'react-dom';
 import {Link} from 'react-router-dom';
 import {
   AlertTriangle,ArrowDown,ArrowUp,ArrowUpDown,Banknote,Bookmark,Building2,Calculator,
@@ -1133,6 +1134,7 @@ export default function Payroll(){
             {canManage&&periodStatus==='attendance_locked'&&<button type="button" className="btn primary small" disabled={busy} onClick={()=>transitionStatus('calculated')}><CheckCircle2 size={15}/> Xác nhận đã tính</button>}
             {canManage&&periodStatus==='calculated'&&<button type="button" className="btn primary small" disabled={busy} onClick={()=>transitionStatus('approved')}><ShieldCheck size={15}/> Duyệt bảng lương</button>}
             {canManage&&periodStatus==='approved'&&<button type="button" className="btn primary small" disabled={busy} onClick={()=>transitionStatus('paid')}><WalletCards size={15}/> Đánh dấu đã chi</button>}
+            {canManage&&canUnlock&&<button type="button" className="btn ghost small" disabled={busy} onClick={()=>setOpenUnlock(true)} title="Mở lại bảng công hoặc bảng lương"><Unlock size={15}/> {periodStatus==='attendance_locked'?'Mở lại bảng công':'Mở khóa'}</button>}
 
             <div className="payroll-menu-wrap" ref={moreMenuRef}>
               <button
@@ -1693,11 +1695,36 @@ function PayrollRow({item,selected,onToggleSelect,showCols,canEdit,isLocked,busy
   const canUndo=canMutate&&Boolean(item.has_previous_snapshot||item.previous_snapshot);
   const [openMenu,setOpenMenu]=useState(false);
   const menuRef=useRef(null);
+  const triggerRef=useRef(null);
+  const portalRef=useRef(null);
+  const [menuPos,setMenuPos]=useState(null);
   useEffect(()=>{
     if(!openMenu)return;
-    const close=ev=>{if(menuRef.current&&!menuRef.current.contains(ev.target))setOpenMenu(false);};
+    const place=()=>{
+      const rect=triggerRef.current?.getBoundingClientRect();
+      if(!rect)return;
+      const menuW=224,menuH=156,gap=6;
+      const flipUp=rect.bottom+gap+menuH>window.innerHeight-12&&rect.top-gap-menuH>12;
+      const left=Math.max(12,Math.min(window.innerWidth-menuW-12,rect.right-menuW));
+      setMenuPos({top:flipUp?Math.max(12,rect.top-gap-menuH):rect.bottom+gap,left,flipUp});
+    };
+    place();
+    const close=ev=>{
+      if(menuRef.current?.contains(ev.target)||portalRef.current?.contains(ev.target))return;
+      setOpenMenu(false);
+    };
+    const onKey=ev=>{if(ev.key==='Escape')setOpenMenu(false);};
+    const onScroll=()=>setOpenMenu(false);
     document.addEventListener('mousedown',close);
-    return()=>document.removeEventListener('mousedown',close);
+    document.addEventListener('keydown',onKey);
+    window.addEventListener('resize',place);
+    window.addEventListener('scroll',onScroll,true);
+    return()=>{
+      document.removeEventListener('mousedown',close);
+      document.removeEventListener('keydown',onKey);
+      window.removeEventListener('resize',place);
+      window.removeEventListener('scroll',onScroll,true);
+    };
   },[openMenu]);
   const [draftDays,setDraftDays]=useState(String(item.actual_work_days??0));
   useEffect(()=>{setDraftDays(String(item.actual_work_days??0));},[item.actual_work_days]);
@@ -1808,28 +1835,38 @@ function PayrollRow({item,selected,onToggleSelect,showCols,canEdit,isLocked,busy
       <div className="payroll-row-menu-wrap" ref={menuRef}>
         <button type="button" className="btn ghost small" onClick={openDrawer}>Chi tiết</button>
         <button
+          ref={triggerRef}
           type="button"
           className="icon-button small"
           aria-label="Thao tác khác"
+          aria-haspopup="menu"
           aria-expanded={openMenu}
           onClick={()=>setOpenMenu(v=>!v)}
         >
           <MoreHorizontal size={15}/>
         </button>
-        {openMenu&&<div className="payroll-popover payroll-export-menu" style={{minWidth:210}} role="menu">
-          <button type="button" role="menuitem" onClick={()=>{setOpenMenu(false);openPayslip();}}>
-            <Eye size={14}/>
-            <span><strong>Xem phiếu lương PDF</strong></span>
-          </button>
-          {canUndo&&<button type="button" role="menuitem" disabled={busy} onClick={()=>{setOpenMenu(false);onUndo();}}>
-            <RotateCcw size={14}/>
-            <span><strong>Hoàn tác thay đổi</strong></span>
-          </button>}
-          {canMutate&&isManual&&<button type="button" role="menuitem" disabled={busy} onClick={()=>{setOpenMenu(false);onRestoreAuto();}}>
-            <RefreshCw size={14}/>
-            <span><strong>Khôi phục tự động</strong></span>
-          </button>}
-        </div>}
+        {openMenu&&menuPos&&createPortal(
+          <div
+            ref={portalRef}
+            className="payroll-popover payroll-export-menu payroll-row-portal-menu"
+            style={{top:menuPos.top,left:menuPos.left}}
+            role="menu"
+          >
+            <button type="button" role="menuitem" onClick={()=>{setOpenMenu(false);openPayslip();}}>
+              <Eye size={15}/>
+              <span><strong>Xem phiếu lương PDF</strong></span>
+            </button>
+            {canUndo&&<button type="button" role="menuitem" disabled={busy} onClick={()=>{setOpenMenu(false);onUndo();}}>
+              <RotateCcw size={15}/>
+              <span><strong>Hoàn tác thay đổi</strong></span>
+            </button>}
+            {canMutate&&isManual&&<button type="button" role="menuitem" disabled={busy} onClick={()=>{setOpenMenu(false);onRestoreAuto();}}>
+              <RefreshCw size={15}/>
+              <span><strong>Khôi phục tự động</strong></span>
+            </button>}
+          </div>,
+          document.body
+        )}
       </div>
     </td>
   </tr>;
@@ -2339,10 +2376,22 @@ function WorkDaysReasonForm({item,nextDays,onSubmit,onCancel}){
   </form>;
 }
 
-const UNLOCK_TARGET_LABELS={
-  calculated:'Đã tính lương (giữ khóa Bảng công, mở lại Bảng lương để sửa/duyệt lại)',
-  attendance_locked:'Đã chốt công (giữ khóa Bảng công, mở lại Bảng lương để tính lại)',
-  draft:'Nháp · Chưa chốt công (mở lại cả Bảng công và Bảng lương)'
+const UNLOCK_TARGET_OPTIONS={
+  calculated:{
+    title:'Mở lại Bảng lương (về Đã tính lương)',
+    desc:'Giữ khóa Bảng công · chỉ mở Bảng lương để chỉnh thưởng/khấu trừ hoặc duyệt lại.',
+    attBadge:'Bảng công: Giữ khóa'
+  },
+  attendance_locked:{
+    title:'Mở lại Bảng lương để tính lại (về Đã chốt công)',
+    desc:'Giữ khóa Bảng công · mở Bảng lương để đồng bộ nhân sự hoặc tính lại công thức.',
+    attBadge:'Bảng công: Giữ khóa'
+  },
+  draft:{
+    title:'Mở lại cả Bảng công & Bảng lương (về Nháp · Chưa chốt công)',
+    desc:'Cho phép sửa chấm công tháng, duyệt đơn OT và duyệt giải trình công.',
+    attBadge:'Bảng công: Mở lại'
+  }
 };
 const UNLOCK_TARGETS_FALLBACK={
   attendance_locked:['draft'],
@@ -2383,13 +2432,25 @@ function UnlockPeriodForm({currentStatus,allowedTargets,onSubmit,onCancel}){
       <Unlock/>
       <span>Mọi thao tác mở khóa kỳ lương đều được ghi nhận vĩnh viễn trong <strong>Nhật ký thay đổi</strong> kèm người thực hiện, thời điểm và lý do.</span>
     </div>
-    <label>
-      Trạng thái sau khi mở khóa
-      <select value={targetStatus} onChange={e=>setTargetStatus(e.target.value)}>
-        {targets.map(t=><option key={t} value={t}>{UNLOCK_TARGET_LABELS[t]||t}</option>)}
-      </select>
-    </label>
-    <small style={{display:'block',color:'#475569'}}>Các mốc duyệt, chi trả và đóng kỳ sau trạng thái được chọn sẽ bị xóa và ghi vào nhật ký.</small>
+    <fieldset className="unlock-option-cards">
+      <legend>Chọn phạm vi mở khóa</legend>
+      {targets.map(t=>{
+        const meta=UNLOCK_TARGET_OPTIONS[t]||{title:t,desc:'',attBadge:''};
+        const active=targetStatus===t;
+        const opensAtt=t==='draft';
+        return <label key={t} className={`unlock-option-card ${active?'is-selected':''}`}>
+          <input type="radio" name="unlock_target_status" value={t} checked={active} onChange={()=>setTargetStatus(t)}/>
+          <span className="unlock-option-copy">
+            <span className="unlock-option-head">
+              <strong>{meta.title}</strong>
+              <span className={`unlock-option-tag ${opensAtt?'is-open':'is-locked'}`}>{meta.attBadge}</span>
+            </span>
+            <small>{meta.desc}</small>
+          </span>
+        </label>;
+      })}
+      <small className="unlock-option-foot">Các mốc duyệt, chi trả và đóng kỳ sau trạng thái được chọn sẽ bị xóa và ghi vào nhật ký.</small>
+    </fieldset>
     <label>
       Lý do mở khóa (bắt buộc, tối thiểu 5 ký tự)
       <textarea
