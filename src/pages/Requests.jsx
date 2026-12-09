@@ -177,7 +177,15 @@ export default function Requests() {
                     </div>
                   )}
                 </td>
-                <td><Badge value={r.status} /></td>
+                <td>
+                  <Badge value={r.status} />
+                  {r.status !== 'pending' && (r.reviewed_by_name || r.reviewed_at) && (
+                    <small className="block leave-review-meta">
+                      {r.status === 'approved' ? 'Duyệt' : 'Xử lý'} bởi <strong>{r.reviewed_by_name || 'Quản trị'}</strong>{r.reviewed_at ? ` · ${new Date(r.reviewed_at).toLocaleString('vi-VN')}` : ''}
+                    </small>
+                  )}
+                  {r.review_note && <small className="block leave-review-note">Ghi chú: {r.review_note}</small>}
+                </td>
                 <td>{r.status === 'pending' && <div className="inline-actions">
                   <button type="button" className="icon-btn success" title="Duyệt yêu cầu" aria-label="Duyệt yêu cầu" onClick={() => reviewProfile(reqId, 'approved')}><Check size={17} /></button>
                   <button type="button" className="icon-btn danger" title="Từ chối yêu cầu" aria-label="Từ chối yêu cầu" onClick={() => reviewProfile(reqId, 'rejected')}><X size={17} /></button>
@@ -204,7 +212,15 @@ export default function Requests() {
               <td>{fmtDate(r.start_date)}{r.end_date && r.end_date !== r.start_date ? ` → ${fmtDate(r.end_date)}` : ''}</td>
               <td><strong>{r.request_kind === 'overtime' ? `${r.hours} giờ` : `${r.total_days} ngày`}</strong></td>
               <td>{r.reason}</td>
-              <td><Badge value={r.status} /></td>
+              <td>
+                <Badge value={r.status} />
+                {r.status !== 'pending' && (r.reviewed_by_name || r.reviewed_at) && (
+                  <small className="block leave-review-meta">
+                    {r.status === 'approved' ? 'Duyệt' : r.status === 'rejected' ? 'Từ chối' : 'Xử lý'} bởi <strong>{r.reviewed_by_name || 'Quản trị'}</strong>{r.reviewed_at ? ` · ${new Date(r.reviewed_at).toLocaleString('vi-VN')}` : ''}
+                  </small>
+                )}
+                {r.review_note && <small className="block leave-review-note">Ghi chú: {r.review_note}</small>}
+              </td>
               <td>
                 <div className="row-actions">
                   {r.status === 'pending' && <>
@@ -231,7 +247,15 @@ export default function Requests() {
               <td>{fmtDate(r.work_date)}</td>
               <td>{r.requested_check_in} – {r.requested_check_out}</td>
               <td>{r.reason}</td>
-              <td><Badge value={r.status} /></td>
+              <td>
+                <Badge value={r.status} />
+                {r.status !== 'pending' && (r.reviewed_by_name || r.reviewed_at) && (
+                  <small className="block leave-review-meta">
+                    {r.status === 'approved' ? 'Duyệt' : 'Từ chối'} bởi <strong>{r.reviewed_by_name || 'Quản trị'}</strong>{r.reviewed_at ? ` · ${new Date(r.reviewed_at).toLocaleString('vi-VN')}` : ''}
+                  </small>
+                )}
+                {r.review_note && <small className="block leave-review-note">Ghi chú: {r.review_note}</small>}
+              </td>
               <td>{r.status === 'pending' && <div className="inline-actions">
                 <button type="button" className="icon-btn success" title="Duyệt giải trình" aria-label="Duyệt giải trình" onClick={() => reviewAdj(entityId(r), 'approved')}><Check size={17} /></button>
                 <button type="button" className="icon-btn danger" title="Từ chối giải trình" aria-label="Từ chối giải trình" onClick={() => reviewAdj(entityId(r), 'rejected')}><X size={17} /></button>

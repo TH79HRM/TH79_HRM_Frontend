@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { BookOpen, CalendarOff, Check, Clock, Info, Pencil, Plus, RefreshCw, Search, Settings2, ShieldCheck, Sparkles, Trash2, Undo2, X } from 'lucide-react';
+import { BookOpen, CalendarOff, Check, Clock, History, Info, Pencil, Plus, RefreshCw, Search, Settings2, ShieldCheck, Sparkles, Trash2, Undo2, X } from 'lucide-react';
 import { api } from '../lib/api';
 import { Badge, Empty, Loading, Modal, PageHeader, StatCard, Toast } from '../components/ui';
 import { fmtDate } from '../lib/format';
@@ -33,6 +33,7 @@ export default function Leave() {
   const [filterStatus, setFilterStatus] = useState('');
   const [openModal, setOpenModal] = useState(false);
   const [editing, setEditing] = useState(null);
+  const [historyItem, setHistoryItem] = useState(null);
   const [showPolicyDetail, setShowPolicyDetail] = useState(false);
   const [ledgerYear, setLedgerYear] = useState(() => new Date().getFullYear());
   const [ledgerRows, setLedgerRows] = useState([]);
@@ -332,15 +333,34 @@ export default function Leave() {
                       ? `Tách ${r.paid_days} ngày có lương · ${r.unpaid_days} ngày không hưởng lương`
                       : ['SICK', 'MATERNITY'].includes(r.leave_code)
                         ? 'Chế độ BHXH (không trả lương công ty)'
-                        : (Number(r.is_paid) === 1 ? 'Nghỉ có phép (hưởng lương)' : 'Nghỉ không phép (không hưởng lương)')}
+                        : (Number(r.is_paid) === 1 ? 'Nghỉ có phép (hưởng lương)' : 'Nghỉ không hưởng lương')}
                 </small>
               </td>
               <td>{fmtDate(r.start_date)}{r.end_date && r.end_date !== r.start_date ? ` → ${fmtDate(r.end_date)}` : ''}</td>
               <td><strong>{r.request_kind === 'overtime' ? `${r.hours} giờ` : `${r.total_days} ngày`}</strong></td>
               <td>{r.reason}</td>
-              <td><Badge value={r.status} /></td>
+              <td>
+                <Badge value={r.status} />
+                {r.status === 'approved' && (r.reviewed_by_name || r.reviewed_at) && (
+                  <small className="block leave-review-meta">
+                    Duyệt bởi <strong>{r.reviewed_by_name || 'Quản trị'}</strong>{r.reviewed_at ? ` · ${new Date(r.reviewed_at).toLocaleString('vi-VN')}` : ''}
+                  </small>
+                )}
+                {r.status === 'rejected' && (r.reviewed_by_name || r.reviewed_at) && (
+                  <small className="block leave-review-meta">
+                    Từ chối bởi <strong>{r.reviewed_by_name || 'Quản trị'}</strong>{r.reviewed_at ? ` · ${new Date(r.reviewed_at).toLocaleString('vi-VN')}` : ''}
+                  </small>
+                )}
+                {r.status === 'cancelled' && (r.cancelled_by || r.cancelled_at) && (
+                  <small className="block leave-review-meta">
+                    Hủy bởi <strong>{r.cancelled_by || 'Hệ thống'}</strong>{r.cancelled_at ? ` · ${new Date(r.cancelled_at).toLocaleString('vi-VN')}` : ''}
+                  </small>
+                )}
+                {r.review_note && <small className="block leave-review-note">Ghi chú: {r.review_note}</small>}
+              </td>
               <td>
                 <div className="row-actions">
+                  <button type="button" className="icon-button small" title="Xem chi tiết & lịch sử duyệt" aria-label="Xem lịch sử duyệt" onClick={() => setHistoryItem(r)}><History size={15} /></button>
                   {r.status === 'pending' && canApprove && <>
                     <button type="button" className="icon-btn success" title="Duyệt đơn" onClick={() => review(r, 'approved')}><Check size={16} /></button>
                     <button type="button" className="icon-btn danger" title="Từ chối đơn" onClick={() => review(r, 'rejected')}><X size={16} /></button>
@@ -437,6 +457,10 @@ export default function Leave() {
       </div>
     </section>}
 
+    <Modal open={Boolean(historyItem)} onClose={() => setHistoryItem(null)} title={historyItem ? `Lịch sử đơn #${historyItem.id} · ${historyItem.employee_name || ''}` : 'Lịch sử đơn'}>
+      {historyItem && <LeaveHistoryDetail item={historyItem} />}
+    </Modal>
+
     <Modal open={openModal} onClose={() => { setOpenModal(false); setEditing(null); }} title={editing ? `Chỉnh sửa đơn #${editing.id}` : 'Tạo đơn nghỉ phép / tăng ca'}>
       <LeaveOrOtForm
         types={types}
@@ -461,6 +485,48 @@ export default function Leave() {
       />}
     </Modal>
   </>;
+}
+
+function LeaveHistoryDetail({ item }) {
+  const fmtDt = v => v ? new Date(v).toLocaleString('vi-VN') : '—';
+  const steps = [
+    {
+      tone: 'neutral',
+      title: 'Tạo đơn',
+      time: fmtDt(item.created_at),
+      detail: `${item.employee_name || `NV #${item.employee_id}`} gửi ${item.leave_name} (${item.request_kind === 'overtime' ? `${item.hours} giờ` : `${item.total_days} ngày`}, ${fmtDate(item.start_date)}${item.end_date && item.end_date !== item.start_date ? ` → ${fmtDate(item.end_date)}` : ''}). Lý do: ${item.reason || '—'}`
+    }
+  ];
+  if (item.reviewed_at || ['approved', 'rejected'].includes(item.status)) {
+    steps.push({
+      tone: item.status === 'rejected' ? 'danger' : 'success',
+      title: item.status === 'rejected' ? 'Từ chối đơn' : 'Phê duyệt đơn',
+      time: fmtDt(item.reviewed_at),
+      detail: `Người xử lý: ${item.reviewed_by_name || 'Quản trị'}${item.review_note ? ` · Ghi chú: ${item.review_note}` : ''}`
+    });
+  }
+  if (item.status === 'cancelled' || item.cancelled_at) {
+    steps.push({
+      tone: 'warning',
+      title: 'Hủy đơn',
+      time: fmtDt(item.cancelled_at),
+      detail: `Người hủy: ${item.cancelled_by || 'Hệ thống'}${item.cancel_reason ? ` · Lý do: ${item.cancel_reason}` : ''}`
+    });
+  }
+  return <div className="leave-history-modal">
+    <div className="leave-history-summary">
+      <div><span>Loại đơn</span><strong>{item.leave_name}</strong></div>
+      <div><span>Trạng thái hiện tại</span><Badge value={item.status} /></div>
+      <div><span>Thời gian</span><strong>{fmtDate(item.start_date)}{item.end_date && item.end_date !== item.start_date ? ` → ${fmtDate(item.end_date)}` : ''}</strong></div>
+      <div><span>Số lượng</span><strong>{item.request_kind === 'overtime' ? `${item.hours} giờ OT` : `${item.total_days} ngày`}</strong></div>
+    </div>
+    <ol className="leave-timeline">
+      {steps.map((s, idx) => <li key={idx} className={`lt-step tone-${s.tone}`}>
+        <div className="lt-head"><strong>{s.title}</strong><small>{s.time}</small></div>
+        <p>{s.detail}</p>
+      </li>)}
+    </ol>
+  </div>;
 }
 
 function PolicyConfigPanel({ policy, onSaved, notify }) {
@@ -508,68 +574,98 @@ function PolicyConfigPanel({ policy, onSaved, notify }) {
     }
   };
 
-  return <section className="card">
+  return <section className="card leave-policy-card">
     <div className="card-head">
       <div>
         <h3>Cấu hình chính sách nghỉ phép công ty</h3>
-        <p>Mọi thay đổi được ghi nhật ký AuditLogs và áp dụng thống nhất vào sổ cái phép năm.</p>
+        <p>Mọi thay đổi được lưu vào nhật ký hệ thống và áp dụng thống nhất trên toàn bộ sổ cái phép năm.</p>
       </div>
     </div>
-    <form className="form-stack" onSubmit={submit} style={{ maxWidth: 720 }}>
-      <div className="two-col">
-        <label>
-          <span>Số ngày phép năm tiêu chuẩn (Điều 113 BLLĐ 2019)</span>
-          <select value={Number(f.annual_entitlement_days)} onChange={e => setF({ ...f, annual_entitlement_days: Number(e.target.value) })}>
-            <option value={12}>12 ngày/năm — Điều kiện bình thường</option>
-            <option value={14}>14 ngày/năm — Nặng nhọc, độc hại, nguy hiểm</option>
-            <option value={16}>16 ngày/năm — Đặc biệt nặng nhọc, độc hại</option>
-          </select>
-        </label>
-        <label>
-          <span>Chế độ tích lũy trong năm</span>
-          <select value={f.accrual_mode} onChange={e => setF({ ...f, accrual_mode: e.target.value })}>
-            <option value="monthly">Tích lũy theo tháng (+1 ngày/tháng)</option>
-            <option value="upfront">Cấp đủ quỹ phép từ đầu năm</option>
-          </select>
-        </label>
+    <form className="leave-policy-form" onSubmit={submit}>
+      <div className="leave-policy-section">
+        <div className="leave-policy-section-head">
+          <h4>1. Quyền phép năm &amp; Cách tích lũy</h4>
+          <p>Áp dụng theo Điều 113–114 Bộ luật Lao động 2019 (tự động +1 ngày cho mỗi 5 năm thâm niên).</p>
+        </div>
+        <div className="leave-policy-grid">
+          <label className="lp-field">
+            <span className="lp-label">Số ngày phép năm tiêu chuẩn</span>
+            <select value={f.annual_entitlement_days} onChange={e => setF({ ...f, annual_entitlement_days: Number(e.target.value) })}>
+              <option value={12}>12 ngày/năm — Điều kiện bình thường</option>
+              <option value={14}>14 ngày/năm — Nặng nhọc, độc hại</option>
+              <option value={16}>16 ngày/năm — Đặc biệt nặng nhọc, độc hại</option>
+            </select>
+            <small className="lp-hint">Nhân viên thử việc mặc định 0 ngày phép năm.</small>
+          </label>
+          <label className="lp-field">
+            <span className="lp-label">Chế độ tích lũy trong năm</span>
+            <select value={f.accrual_mode} onChange={e => setF({ ...f, accrual_mode: e.target.value })}>
+              <option value="monthly">Tích lũy theo tháng (+1 ngày/tháng)</option>
+              <option value="upfront">Cấp đủ phép từ đầu năm</option>
+            </select>
+            <small className="lp-hint">Cộng dần mỗi tháng hoặc cấp trọn quỹ vào ngày 01/01.</small>
+          </label>
+        </div>
       </div>
 
-      <div className="two-col">
-        <label>
-          <span>Giới hạn ngày chuyển sang năm sau (để trống = không giới hạn)</span>
-          <input
-            type="number"
-            min="0"
-            max="60"
-            step="0.5"
-            placeholder="Để trống = không giới hạn"
-            value={f.max_carryover_days}
-            onChange={e => setF({ ...f, max_carryover_days: e.target.value })}
-          />
-        </label>
-        <label>
-          <span>Hạn dùng phép chuyển tiếp MM-DD (để trống = không hết hạn)</span>
-          <input
-            type="text"
-            placeholder="VD: 03-31 (hoặc để trống)"
-            value={f.carryover_expiry_month_day}
-            onChange={e => setF({ ...f, carryover_expiry_month_day: e.target.value })}
-          />
-        </label>
+      <div className="leave-policy-section">
+        <div className="leave-policy-section-head">
+          <h4>2. Chuyển phép sang năm sau &amp; Ứng phép âm</h4>
+          <p>Kiểm soát phép tồn cuối năm và giới hạn số dư khi nhân viên xin nghỉ vượt quỹ.</p>
+        </div>
+        <div className="lp-switch-list">
+          <label className={`lp-switch-card ${f.allow_carryover ? 'is-on' : ''}`}>
+            <span className="lp-switch-copy">
+              <strong>Cho phép chuyển phép chưa nghỉ sang năm sau</strong>
+              <small>Ngày phép vượt trần hoặc quá hạn sẽ không bị tự xóa mà chuyển vào danh sách &quot;Phép tồn cuối năm&quot; chờ HR quyết định.</small>
+            </span>
+            <span className="lp-switch-control">
+              <span className={`lp-switch-state ${f.allow_carryover ? 'on' : 'off'}`}>{f.allow_carryover ? 'Đang bật' : 'Đang tắt'}</span>
+              <input type="checkbox" checked={Boolean(f.allow_carryover)} onChange={e => setF({ ...f, allow_carryover: e.target.checked })} />
+            </span>
+          </label>
+
+          {f.allow_carryover && <div className="leave-policy-grid lp-sub-grid">
+            <label className="lp-field">
+              <span className="lp-label">Giới hạn số ngày chuyển tối đa</span>
+              <input
+                type="number"
+                min="0"
+                max="60"
+                step="0.5"
+                placeholder="Không giới hạn"
+                value={f.max_carryover_days}
+                onChange={e => setF({ ...f, max_carryover_days: e.target.value })}
+              />
+              <small className="lp-hint">Để trống nếu không giới hạn số ngày chuyển tiếp.</small>
+            </label>
+            <label className="lp-field">
+              <span className="lp-label">Hạn sử dụng phép chuyển tiếp</span>
+              <input
+                type="text"
+                placeholder="VD: 03-31 (hết ngày 31/03)"
+                value={f.carryover_expiry_month_day}
+                onChange={e => setF({ ...f, carryover_expiry_month_day: e.target.value })}
+              />
+              <small className="lp-hint">Định dạng Tháng-Ngày (MM-DD). Để trống nếu không hết hạn.</small>
+            </label>
+          </div>}
+
+          <label className={`lp-switch-card ${f.allow_advance ? 'is-on' : ''}`}>
+            <span className="lp-switch-copy">
+              <strong>Cho phép ứng phép âm</strong>
+              <small>Khi tắt, số dư phép không được âm. Khi bật, người duyệt bắt buộc nhập lý do mỗi khi duyệt đơn vượt quỹ.</small>
+            </span>
+            <span className="lp-switch-control">
+              <span className={`lp-switch-state ${f.allow_advance ? 'on' : 'off'}`}>{f.allow_advance ? 'Đang bật' : 'Đang tắt'}</span>
+              <input type="checkbox" checked={Boolean(f.allow_advance)} onChange={e => setF({ ...f, allow_advance: e.target.checked })} />
+            </span>
+          </label>
+        </div>
       </div>
 
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-        <label style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-          <input type="checkbox" style={{ width: 16, height: 16, minHeight: 16 }} checked={Boolean(f.allow_carryover)} onChange={e => setF({ ...f, allow_carryover: e.target.checked })} />
-          <span>Cho phép chuyển phép năm chưa nghỉ sang năm sau (nếu vượt trần hoặc hết hạn sẽ đưa vào danh sách &quot;Chờ HR xử lý&quot;)</span>
-        </label>
-        <label style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-          <input type="checkbox" style={{ width: 16, height: 16, minHeight: 16 }} checked={Boolean(f.allow_advance)} onChange={e => setF({ ...f, allow_advance: e.target.checked })} />
-          <span>Cho phép ứng phép âm (khi TẮT, số dư không được dưới 0; khi BẬT, người duyệt phải nhập lý do bắt buộc)</span>
-        </label>
-      </div>
-
-      <div>
+      <div className="leave-policy-footer">
+        <span className="lp-hint">Thay đổi có hiệu lực ngay cho các lần tính phép và duyệt đơn kế tiếp.</span>
         <button type="submit" className="btn primary" disabled={busy}>{busy ? 'Đang lưu...' : 'Lưu chính sách nghỉ phép'}</button>
       </div>
     </form>
