@@ -125,7 +125,7 @@ export default function Leave() {
     }
     try {
       await api(`/leave/requests/${r.id}/review`, { method: 'POST', body: JSON.stringify({ status, review_note }) });
-      notify(status === 'approved' ? 'Đã duyệt đơn và ghi nhận vào sổ cái phép & bảng chấm công.' : 'Đã từ chối đơn.');
+      notify(status !== 'approved' ? 'Đã từ chối đơn.' : r.request_kind === 'overtime' ? 'Đã duyệt đơn tăng ca (OT) và ghi nhận vào bảng chấm công.' : 'Đã duyệt đơn nghỉ phép và ghi nhận vào sổ cái phép & bảng chấm công.');
       await load();
       if (tab === 'ledger') await loadLedger();
     } catch (e) { notify(e.message, 'error'); }

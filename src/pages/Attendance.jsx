@@ -13,6 +13,7 @@ import BiometricScanner from '../components/BiometricScanner';
 import AttendanceImport from '../components/AttendanceImport';
 import EmployeeBadgeCard from '../components/EmployeeBadgeCard';
 import TimesheetCalendar from '../components/TimesheetCalendar';
+import PeriodBoardStatus from '../components/PeriodBoardStatus';
 import {
   attendanceStatusLabel, extractFaceDescriptor, isWebAuthnAvailable,
   methodLabel, registerWebAuthnFingerprint
@@ -615,6 +616,8 @@ export default function Attendance() {
           </span>
         </div>
       )}
+
+      {timesheet && <PeriodBoardStatus board={timesheet.board_status} />}
 
       <div className="ts-legend-bar" aria-label="Chú thích ký hiệu bảng công">
         <span><i className="ts-ok">1</i> Đủ công</span>

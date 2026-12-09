@@ -8,6 +8,7 @@ import {
   UsersRound,WalletCards,X
 } from 'lucide-react';
 import {api,apiUrl} from '../lib/api';
+import PeriodBoardStatus from '../components/PeriodBoardStatus';
 import {Loading,PageHeader,Modal,Empty,Toast} from '../components/ui';
 import PayslipModal from '../components/PayslipModal';
 import MoneyInput from '../components/MoneyInput';
@@ -1033,6 +1034,12 @@ export default function Payroll(){
         />
       </section>
 
+      <PeriodBoardStatus board={period}/>
+      {isDraft&&period?.can_lock_attendance_by_date===false&&<div className="payroll-policy-note" role="status">
+        <Lock/>
+        <span><strong>Chưa thể chốt công:</strong> {period?.lock_attendance_blocked_reason}</span>
+      </div>}
+
       {isDraft&&<div className="payroll-policy-note payroll-banner-draft" role="status">
         <TriangleAlert/>
         <span>
@@ -1122,7 +1129,7 @@ export default function Payroll(){
               </div>}
             </div>}
 
-            {canManage&&periodStatus==='draft'&&<button type="button" className="btn primary small" disabled={busy} onClick={lockAttendance}><Lock size={15}/> Chốt công</button>}
+            {canManage&&periodStatus==='draft'&&<button type="button" className="btn primary small" disabled={busy||period.can_lock_attendance_by_date===false} aria-disabled={busy||period.can_lock_attendance_by_date===false} title={period.lock_attendance_blocked_reason||'Chốt bảng công tháng'} onClick={lockAttendance}><Lock size={15}/> Chốt công</button>}
             {canManage&&periodStatus==='attendance_locked'&&<button type="button" className="btn primary small" disabled={busy} onClick={()=>transitionStatus('calculated')}><CheckCircle2 size={15}/> Xác nhận đã tính</button>}
             {canManage&&periodStatus==='calculated'&&<button type="button" className="btn primary small" disabled={busy} onClick={()=>transitionStatus('approved')}><ShieldCheck size={15}/> Duyệt bảng lương</button>}
             {canManage&&periodStatus==='approved'&&<button type="button" className="btn primary small" disabled={busy} onClick={()=>transitionStatus('paid')}><WalletCards size={15}/> Đánh dấu đã chi</button>}
@@ -1591,6 +1598,7 @@ export default function Payroll(){
     <Modal open={openUnlock} onClose={()=>setOpenUnlock(false)} title={`Mở khóa kỳ lương — ${formatPeriodName(period)}`}>
       {openUnlock&&<UnlockPeriodForm
         currentStatus={periodStatus}
+        allowedTargets={period?.allowed_unlock_targets}
         onCancel={()=>setOpenUnlock(false)}
         onSubmit={async payload=>{
           setBusy(true);
@@ -2331,9 +2339,23 @@ function WorkDaysReasonForm({item,nextDays,onSubmit,onCancel}){
   </form>;
 }
 
-function UnlockPeriodForm({currentStatus,onSubmit,onCancel}){
+const UNLOCK_TARGET_LABELS={
+  calculated:'Đã tính lương (giữ khóa Bảng công, mở lại Bảng lương để sửa/duyệt lại)',
+  attendance_locked:'Đã chốt công (giữ khóa Bảng công, mở lại Bảng lương để tính lại)',
+  draft:'Nháp · Chưa chốt công (mở lại cả Bảng công và Bảng lương)'
+};
+const UNLOCK_TARGETS_FALLBACK={
+  attendance_locked:['draft'],
+  calculated:['attendance_locked','draft'],
+  approved:['calculated','attendance_locked','draft'],
+  paid:['calculated','attendance_locked','draft'],
+  closed:['calculated','attendance_locked','draft']
+};
+
+function UnlockPeriodForm({currentStatus,allowedTargets,onSubmit,onCancel}){
   const [reason,setReason]=useState('');
-  const [targetStatus,setTargetStatus]=useState(currentStatus==='attendance_locked'?'draft':'calculated');
+  const targets=allowedTargets?.length?allowedTargets:(UNLOCK_TARGETS_FALLBACK[currentStatus]||['draft']);
+  const [targetStatus,setTargetStatus]=useState(targets[0]);
   const [error,setError]=useState('');
   const [busy,setBusy]=useState(false);
 
@@ -2364,10 +2386,10 @@ function UnlockPeriodForm({currentStatus,onSubmit,onCancel}){
     <label>
       Trạng thái sau khi mở khóa
       <select value={targetStatus} onChange={e=>setTargetStatus(e.target.value)}>
-        <option value="calculated">Đã tính lương (cho sửa bảng lương, giữ khóa bảng công)</option>
-        <option value="draft">Nháp · Chưa chốt công (mở khóa cả bảng chấm công tháng)</option>
+        {targets.map(t=><option key={t} value={t}>{UNLOCK_TARGET_LABELS[t]||t}</option>)}
       </select>
     </label>
+    <small style={{display:'block',color:'#475569'}}>Các mốc duyệt, chi trả và đóng kỳ sau trạng thái được chọn sẽ bị xóa và ghi vào nhật ký.</small>
     <label>
       Lý do mở khóa (bắt buộc, tối thiểu 5 ký tự)
       <textarea
